@@ -224,7 +224,7 @@ test('organizador não joga; remoção, movimento e regras por rodada na sala', 
   await expect(host.getByRole('heading', { name: 'Voltar à regra única?' })).toBeVisible()
   await host.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).click()
   await press(host, 'Salvar regras')
-  await expect(host.getByText('Descrição livre: Sem pulos')).toBeVisible()
+  await expect(host.getByText('Uma frase: Sem pulos')).toBeVisible()
 
   await closeRoom(host)
   await expect(host.locator('.teams li')).toHaveCount(4)
