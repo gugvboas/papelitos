@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { ROUNDS } from '../../shared/config.ts'
 import { beat, beginTurn, button, closeRoom, peek, press, readyRoom } from './helpers.ts'
 
 const LONG = 'Aquele constrangimento extraordinariamente inconstitucional!!'.slice(0, 60)
@@ -23,6 +24,9 @@ for (const [width, height, zoom] of [[320, 568, 1], [390, 844, 1], [390, 844, 1.
     }
     await host.goto('/')
     await shot('01-inicio')
+    await expect(host.getByRole('heading', { name: 'Como se joga' })).toBeVisible()
+    for (const [i, r] of ROUNDS.entries()) await expect(host.getByRole('heading', { name: `${i + 1}. ${r.name}` })).toBeVisible()
+    await host.screenshot({ path: info.outputPath('01-inicio-regras.png'), fullPage: true })
     await readyRoom(browser, host, {
       hostWords: [LONG, UNBROKEN, 'guarda-chuva'],
       setup: async (p) => {
