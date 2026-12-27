@@ -1,4 +1,4 @@
-import type { CreateRoomInput, GamePackage, RoomSettings, RoomView, TeamIndex } from '../../shared/types.ts'
+import type { AddGuestInput, CreateRoomInput, GamePackage, RoomSettings, RoomView, TeamIndex } from '../../shared/types.ts'
 
 export class RequestError extends Error {
   code: string
@@ -68,6 +68,7 @@ export const api = {
   create: (input: CreateRoomInput) => call<{ code: string }>('POST', '/rooms', input),
   room: (code: string) => call<RoomView>('GET', room(code)),
   join: (code: string, name: string) => call<void>('POST', room(code, '/join'), { name }),
+  addGuest: (code: string, input: AddGuestInput) => call<void>('POST', room(code, '/members'), input),
   words: (code: string) => call<{ words: string[] }>('GET', room(code, '/words')).then((r) => r.words),
   saveWords: (code: string, words: string[]) => call<void>('PUT', room(code, '/words'), { words }),
   settings: (code: string, s: RoomSettings) => call<void>('PUT', room(code, '/settings'), s),

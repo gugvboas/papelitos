@@ -24,7 +24,10 @@ interface RoomRow {
 interface MemberRow {
   id: number
   public_id: string
-  session_id: number
+  /** Nulo para quem entrou por um celular emprestado. */
+  session_id: number | null
+  added_by: number | null
+  request_id: string | null
   name: string
   name_key: string
   team: TeamIndex
@@ -43,10 +46,17 @@ const closed = () => new ApiError(409, 'room_closed', 'A sala já foi fechada. E
 const notMember = (room: RoomRow) =>
   new ApiError(403, 'not_member', 'Entre na sala para continuar.', { phase: room.phase })
 
+const isRequestId = (v: unknown): v is string => typeof v === 'string' && v.length >= 8 && v.length <= 64
+
 type Body = Record<string, unknown>
 export const asBody = (v: unknown): Body => {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) throw invalid('Requisição inválida.')
   return v as Body
+}
+
+function parseWordList(v: unknown): string[] {
+  if (!Array.isArray(v) || !v.every((w) => typeof w === 'string')) throw invalid('Lista inválida.')
+  return v as string[]
 }
 
 function parseSettings(b: Body): RoomSettings {
@@ -154,7 +164,7 @@ export class Rooms {
     const settings = parseSettings(b)
     const hostName = parseName(b.hostName)
     const { requestId, hostPlays, wordsPerPerson: n } = b
-    if (typeof requestId !== 'string' || requestId.length < 8 || requestId.length > 64) throw invalid('Requisição inválida.')
+    if (!isRequestId(requestId)) throw invalid('Requisição inválida.')
     if (typeof hostPlays !== 'boolean') throw invalid('Requisição inválida.')
     if (!Number.isInteger(n) || n! < WORDS_PER_PERSON.min || n! > WORDS_PER_PERSON.max) {
       throw invalid(`Cada pessoa envia de ${WORDS_PER_PERSON.min} a ${WORDS_PER_PERSON.max} palavras.`)
@@ -180,11 +190,27 @@ export class Rooms {
     })
   }
 
-  private async insertMember(q: Queries, roomId: number, session: number, name: string, team: TeamIndex, isHost: boolean) {
-    await q.query(
-      'INSERT INTO members (public_id, room_id, session_id, name, name_key, team, is_host) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-      [randomId(), roomId, session, name, textKey(name), team, isHost],
+  private async insertMember(
+    q: Queries, roomId: number, session: number | null, name: string, team: TeamIndex, isHost: boolean,
+    guest: { addedBy: number; requestId: string } | null = null,
+  ): Promise<number> {
+    const [row] = await q.query<{ id: number }>(
+      `INSERT INTO members (public_id, room_id, session_id, name, name_key, team, is_host, added_by, request_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+      [randomId(), roomId, session, name, textKey(name), team, isHost, guest?.addedBy ?? null, guest?.requestId ?? null],
     )
+    return row!.id
+  }
+
+  /** Confere vaga e nome livre e devolve o time com menos gente. */
+  private placeFor(members: MemberRow[], name: string): TeamIndex {
+    if (members.length >= MAX_MEMBERS) throw new ApiError(409, 'room_full', 'A sala está cheia.')
+    const taken = new Set(members.map((m) => m.name_key))
+    if (taken.has(textKey(name))) {
+      throw new ApiError(409, 'name_taken', 'Já tem alguém com esse nome.', { suggestion: suggestName(name, taken) })
+    }
+    const count = (t: TeamIndex) => members.filter((m) => m.team === t).length
+    return count(1) < count(0) ? 1 : 0
   }
 
   async join(session: number, code: string, raw: unknown): Promise<void> {
@@ -195,13 +221,24 @@ export class Rooms {
       if (members.some((m) => m.session_id === session)) return
       if (room.phase !== 'open') throw new ApiError(409, 'room_closed', 'A coleta desta sala já terminou.')
       if (room.host_session === session) throw new ApiError(409, 'is_host', 'Você está organizando esta sala.')
-      if (members.length >= MAX_MEMBERS) throw new ApiError(409, 'room_full', 'A sala está cheia.')
-      const taken = new Set(members.map((m) => m.name_key))
-      if (taken.has(textKey(name))) {
-        throw new ApiError(409, 'name_taken', 'Já tem alguém com esse nome.', { suggestion: suggestName(name, taken) })
-      }
-      const count = (t: TeamIndex) => members.filter((m) => m.team === t).length
-      await this.insertMember(q, room.id, session, name, count(1) < count(0) ? 1 : 0, false)
+      await this.insertMember(q, room.id, session, name, this.placeFor(members, name), false)
+    })
+  }
+
+  /** Quem já está na sala inscreve outra pessoa pelo próprio aparelho. Idempotente pelo `requestId`. */
+  async addGuest(session: number, code: string, raw: unknown): Promise<void> {
+    const b = asBody(raw)
+    const { requestId } = b
+    if (!isRequestId(requestId)) throw invalid('Requisição inválida.')
+    const name = parseName(b.name)
+    const words = parseWordList(b.words)
+    await this.change(code, async (q, room) => {
+      const members = await this.members(q, room.id)
+      if (room.host_session !== session && !members.some((m) => m.session_id === session)) throw notMember(room)
+      if (members.some((m) => m.added_by === session && m.request_id === requestId)) return
+      if (room.phase !== 'open') throw closed()
+      const id = await this.insertMember(q, room.id, null, name, this.placeFor(members, name), false, { addedBy: session, requestId })
+      await this.putWords(q, room, id, words)
     })
   }
 
@@ -220,7 +257,7 @@ export class Rooms {
       phase: room.phase as 'open' | 'closed',
       hostName: room.host_name,
       wordsPerPerson: room.words_per_person,
-      members: rows.map(toView),
+      members: rows.map((m) => toView(m, session)),
       isHost,
       meId: me?.public_id ?? null,
       inviteUrl: isHost && inviteOrigin ? `${inviteOrigin}/sala/${room.code}` : null,
@@ -249,9 +286,17 @@ export class Rooms {
       q.query('UPDATE members SET team = $1 WHERE room_id = $2 AND public_id = $3', [team, room.id, memberId]))
   }
 
+  /** O anfitrião remove qualquer pessoa; os demais, só quem inscreveram pelo próprio aparelho. */
   async removeMember(session: number, code: string, memberId: string): Promise<void> {
-    await this.hostChange(session, code, (q, room) =>
-      q.query('DELETE FROM members WHERE room_id = $1 AND public_id = $2', [room.id, memberId]))
+    await this.change(code, async (q, room) => {
+      if (room.host_session !== session) {
+        const members = await this.members(q, room.id)
+        const inRoom = members.some((m) => m.session_id === session)
+        if (!inRoom || !members.some((m) => m.public_id === memberId && m.added_by === session)) this.assertHost(session, room)
+      }
+      if (room.phase !== 'open') throw closed()
+      await q.query('DELETE FROM members WHERE room_id = $1 AND public_id = $2', [room.id, memberId])
+    })
   }
 
   // ---------- palavras ----------
@@ -265,20 +310,23 @@ export class Rooms {
   }
 
   async saveWords(session: number, code: string, raw: unknown): Promise<void> {
-    const { words } = asBody(raw)
-    if (!Array.isArray(words) || !words.every((w) => typeof w === 'string')) throw invalid('Lista inválida.')
+    const words = parseWordList(asBody(raw).words)
     await this.change(code, async (q, room) => {
       const me = await this.me(q, session, room)
       if (room.phase !== 'open') throw closed()
-      if (words.length !== room.words_per_person) throw invalid(`Envie ${room.words_per_person} palavras.`)
-      const problems = checkWords(words)
-      if (problems.some(Boolean)) throw invalid('Revise as palavras marcadas.', { problems })
-      await q.query('DELETE FROM words WHERE member_id = $1', [me.id])
-      for (const [i, w] of words.entries()) {
-        await q.query('INSERT INTO words (member_id, position, text) VALUES ($1, $2, $3)', [me.id, i, cleanText(w)])
-      }
-      await q.query('UPDATE members SET ready = TRUE WHERE id = $1', [me.id])
+      await this.putWords(q, room, me.id, words)
     })
+  }
+
+  private async putWords(q: Queries, room: RoomRow, memberId: number, words: string[]) {
+    if (words.length !== room.words_per_person) throw invalid(`Envie ${room.words_per_person} palavras.`)
+    const problems = checkWords(words)
+    if (problems.some(Boolean)) throw invalid('Revise as palavras marcadas.', { problems })
+    await q.query('DELETE FROM words WHERE member_id = $1', [memberId])
+    for (const [i, w] of words.entries()) {
+      await q.query('INSERT INTO words (member_id, position, text) VALUES ($1, $2, $3)', [memberId, i, cleanText(w)])
+    }
+    await q.query('UPDATE members SET ready = TRUE WHERE id = $1', [memberId])
   }
 
   // ---------- fechamento ----------
@@ -290,7 +338,7 @@ export class Rooms {
       if (room.package) return JSON.parse(room.package) as GamePackage
       const settings = JSON.parse(room.settings) as RoomSettings
       const members = await this.members(q, room.id)
-      const missing = closeBlockers(members.map(toView), settings.teamNames)
+      const missing = closeBlockers(members.map((m) => toView(m, session)), settings.teamNames)
       if (missing.length) throw new ApiError(409, 'not_ready', missing.join('. '), { missing })
 
       const words = await q.query<{ text: string }>(
@@ -360,8 +408,8 @@ export class Rooms {
   }
 }
 
-const toView = (m: MemberRow): MemberView => ({
-  id: m.public_id, name: m.name, team: m.team, ready: m.ready, isHost: m.is_host,
+const toView = (m: MemberRow, session: number): MemberView => ({
+  id: m.public_id, name: m.name, team: m.team, ready: m.ready, isHost: m.is_host, addedByMe: m.added_by === session,
 })
 
 function suggestName(name: string, taken: Set<string>): string {

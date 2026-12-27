@@ -1,14 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { WORD_MAX } from '../../shared/config.ts'
+import { useEffect, useState, type FormEvent } from 'react'
 import { checkWords, type WordProblem } from '../../shared/text.ts'
 import { Notice } from '../components/ui.tsx'
+import { focusProblem, WordFields } from '../components/WordFields.tsx'
 import { api, messageOf, RequestError } from '../lib/api.ts'
-
-const PROBLEMS: Record<WordProblem, string> = {
-  empty: 'Preencha este papelito.',
-  too_long: `Use até ${WORD_MAX} caracteres.`,
-  duplicate: 'Você já escreveu essa.',
-}
 
 // O rascunho vive só na sessão desta aba e some quando o servidor confirma o envio.
 const draftKey = (code: string, me: string) => `rascunho:${code}:${me}`
@@ -39,14 +33,9 @@ export function WordsForm({ code, me, count, ready, onSaved }: {
   const [problems, setProblems] = useState<(WordProblem | null)[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const inputs = useRef<(HTMLInputElement | null)[]>([])
 
   useEffect(() => { if (words && !sent) writeDraft(code, me, words) }, [code, me, words, sent])
 
-  const change = (i: number, v: string) => {
-    setWords(words!.map((w, j) => (j === i ? v : w)))
-    setProblems([])
-  }
   const edit = async () => {
     setError('')
     setBusy(true)
@@ -65,13 +54,13 @@ export function WordsForm({ code, me, count, ready, onSaved }: {
     setError('')
     setProblems([])
   }
-  const submit = async (e: FormEvent) => {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     if (busy) return
     const found = checkWords(words!)
     if (found.some(Boolean)) {
       setProblems(found)
-      inputs.current[found.findIndex(Boolean)]?.focus()
+      focusProblem(e.currentTarget, found)
       return
     }
     setBusy(true)
@@ -105,24 +94,7 @@ export function WordsForm({ code, me, count, ready, onSaved }: {
       <h2>Seus papelitos</h2>
       <p>Escolha coisas que o grupo conheça e consiga representar com um som.</p>
       {ready && <Notice>Você está editando. Só vale a última versão confirmada.</Notice>}
-      {words.map((w, i) => (
-        <label key={i} className="slip-field">
-          <span>Palavra {i + 1}</span>
-          <input
-            ref={(el) => { inputs.current[i] = el }}
-            value={w} maxLength={WORD_MAX} enterKeyHint={i < count - 1 ? 'next' : 'send'} autoComplete="off"
-            aria-invalid={!!problems[i]} aria-describedby={problems[i] ? `problema-${i}` : undefined}
-            onChange={(e) => change(i, e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing && i < count - 1) {
-                e.preventDefault()
-                inputs.current[i + 1]?.focus()
-              }
-            }}
-          />
-          {problems[i] && <em id={`problema-${i}`}>{PROBLEMS[problems[i]!]}</em>}
-        </label>
-      ))}
+      <WordFields words={words} problems={problems} onChange={(w) => { setWords(w); setProblems([]) }} />
       {error && <Notice tone="error">{error}</Notice>}
       <button className="btn primary big" disabled={busy}>
         {busy ? 'Enviando…' : ready ? 'Salvar alterações' : 'Enviar palavras'}
