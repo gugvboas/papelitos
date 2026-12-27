@@ -1,0 +1,262 @@
+import { expect, test, type Page } from '@playwright/test'
+import jsQR from 'jsqr'
+import { PNG } from 'pngjs'
+import { beat, beginTurn, button, closeRoom, createRoom, join, newPerson, press, readyRoom, sendWords, wordsFor } from './helpers.ts'
+
+const score = async (p: Page) => {
+  const read = async (t: number) => Number((await p.getByTestId(`score-${t}`).textContent())!.replace('−', '-'))
+  return [await read(0), await read(1)] as const
+}
+const hit = async (p: Page) => { await press(p, 'Acertou'); await beat(p) }
+
+test('percurso decisivo: quatro celulares na coleta, um só aparelho sem rede até 48 acertos', async ({ browser, page: host }) => {
+  test.setTimeout(180_000)
+  const code = await createRoom(host)
+
+  // Três formas de entrada: QR Code, link e código digitado.
+  const png = PNG.sync.read(await host.locator('.qr').screenshot())
+  const qrUrl = jsQR(new Uint8ClampedArray(png.data), png.width, png.height)!.data
+  expect(qrUrl).toMatch(new RegExp(`/sala/${code}$`))
+  expect(qrUrl).not.toMatch(/localhost|127\.0\.0\.1/)
+
+  const [ju, bia, leo] = [await newPerson(browser), await newPerson(browser), await newPerson(browser)]
+  let juTraffic = ''
+  ju.on('response', async (r) => { if (r.url().includes('/api/')) juTraffic += await r.text().catch(() => '') })
+
+  await join(ju, qrUrl, 'Ju', wordsFor('Ju'))
+  await join(bia, `/sala/${code}`, 'Bia', wordsFor('Bia'))
+  await leo.goto('/')
+  await leo.getByLabel('Recebeu um código?').fill(code.toLowerCase())
+  await press(leo, 'Entrar com código')
+  await leo.getByLabel('Apelido').fill('ju')
+  await press(leo, 'Entrar na sala')
+  await expect(leo.getByText('Já tem alguém com esse nome.')).toBeVisible()
+  await leo.getByLabel('Apelido').fill('Leo')
+  await press(leo, 'Entrar na sala')
+
+  // Fechamento bloqueado enquanto falta gente.
+  await expect(host.getByText('Faltam as palavras de Gu e Leo')).toBeVisible()
+  await expect(button(host, 'Fechar sala e jogar')).toBeDisabled()
+  await sendWords(leo, wordsFor('Leo'))
+  await press(host, /Minhas palavras/)
+  await sendWords(host, wordsFor('Gu'))
+  await press(host, 'Voltar para a sala')
+
+  // Recarregar mantém a inscrição, e ninguém vira anfitrião pelo convite.
+  await bia.reload()
+  await expect(bia.getByRole('heading', { name: 'Palavras enviadas' })).toBeVisible()
+  await expect(button(bia, 'Fechar sala e jogar')).toHaveCount(0)
+
+  await ju.waitForTimeout(2500)
+  for (const other of ['Gu', 'Bia', 'Leo']) expect(juTraffic).not.toContain(`coisa ${other}`)
+  for (const p of [ju, bia, leo]) await p.context().close()
+
+  await expect(host.getByText('4 de 4 prontas')).toBeVisible()
+  await closeRoom(host)
+  await expect(host.getByText('Recarregar a página sem internet também funciona.')).toBeVisible({ timeout: 15_000 })
+  await host.context().setOffline(true)
+
+  await press(host, 'Iniciar partida')
+  const all = ['Gu', 'Ju', 'Bia', 'Leo'].flatMap(wordsFor).sort()
+  for (let round = 0; round < 4; round++) {
+    const seen: string[] = []
+    await beginTurn(host)
+    for (let i = 0; i < 12; i++) {
+      seen.push((await host.getByTestId('card').textContent())!)
+      if (round === 1 && i === 5) {
+        // Recarga sem rede no meio do turno: volta escondido e com o mesmo placar.
+        await host.reload()
+        await expect(host.getByText('Carta escondida')).toBeVisible()
+        await expect(host.getByText(seen[5]!)).toHaveCount(0)
+        await expect(host.getByText('7 restantes')).toBeVisible()
+        await press(host, 'Revelar novamente')
+        await beat(host)
+      }
+      await hit(host)
+    }
+    expect(seen.sort()).toEqual(all)
+    await expect(host.getByRole('heading', { name: 'Acabaram os papelitos!' })).toBeVisible()
+    await press(host, round < 3 ? /^Ir para/ : 'Ver resultado final')
+  }
+  await expect(host.getByRole('heading', { name: 'Empate' })).toBeVisible()
+  expect(await score(host)).toEqual([24, 24])
+
+  await beat(host)
+  await press(host, 'Jogar de novo com as mesmas palavras')
+  await expect(host.getByRole('heading', { name: 'Pronto para jogar' })).toBeVisible()
+  expect(await host.title()).toBe('Passa a Pista')
+})
+
+test('queda de rede ao fechar recupera o mesmo pacote', async ({ browser, page: host }) => {
+  await readyRoom(browser, host)
+  const packages: string[] = []
+  await host.route('**/close', async (route) => {
+    const res = await route.fetch()
+    packages.push(await res.text())
+    // O servidor fechou, mas a primeira resposta se perde.
+    if (packages.length === 1) await route.abort()
+    else await route.fulfill({ response: res })
+  })
+  await press(host, 'Fechar sala e jogar')
+  await host.getByRole('dialog').getByRole('button', { name: 'Fechar sala e jogar' }).click()
+  // A sala aparece fechada e oferece a recuperação.
+  await press(host, /Abrir a partida|Tentar de novo/)
+  await expect(host.getByRole('heading', { name: 'Pronto para jogar' })).toBeVisible()
+  expect(packages[1]).toBe(packages[0])
+})
+
+test('pulos com cota e custo, toque duplo, desfazer, pausa e fim do tempo', async ({ browser, page: host }) => {
+  await readyRoom(browser, host, {
+    setup: async (p) => {
+      await p.getByRole('radio', { name: 'Limitados' }).check()
+      await p.getByRole('radio', { name: '−2 pontos' }).check()
+    },
+  })
+  await expect(host.getByText('2 pulos por turno, −2 pt cada')).toBeVisible()
+  await closeRoom(host)
+  await press(host, 'Iniciar partida')
+  await beginTurn(host)
+
+  const skip = button(host, /^Pular/)
+  await expect(skip).toContainText('2 restantes no turno · −2\u00a0pt')
+  const first = await host.getByTestId('card').textContent()
+  await skip.dblclick()
+  await expect(host.getByText('−2 no turno')).toBeVisible()
+  await expect(skip).toContainText('1 restante no turno')
+  await press(host, 'Desfazer pulo')
+  await expect(host.getByTestId('card')).toHaveText(first!)
+  await expect(host.getByText('0 no turno')).toBeVisible()
+  await beat(host)
+  await skip.click(); await beat(host)
+  await skip.click(); await beat(host)
+  await expect(skip).toBeDisabled()
+  await expect(skip).toContainText('cota esgotada no turno')
+  await hit(host)
+
+  // Voltar do navegador vira pausa e nunca mostra carta.
+  const open = await host.getByTestId('card').textContent()
+  await host.goBack()
+  await expect(host.getByRole('heading', { name: 'Pausado' })).toBeVisible()
+  await expect(host.getByText(open!)).toHaveCount(0)
+  const saved = await host.locator('.countdown').textContent()
+  await host.waitForTimeout(1500)
+  await expect(host.locator('.countdown')).toHaveText(saved!)
+  await press(host, 'Continuar')
+  await expect(host.getByTestId('card')).toHaveText(open!, { timeout: 6000 })
+
+  // Adianta o relógio do aparelho para além do prazo.
+  await host.evaluate(() => {
+    const real = Date.now
+    Date.now = () => real() + 61_000
+  })
+  await expect(host.getByRole('heading', { name: 'Tempo!' })).toBeVisible()
+  await expect(host.getByText(open!)).toHaveCount(0)
+  await beat(host)
+  await press(host, 'Desfazer último acerto')
+  await expect(host.getByText('Restam 12 na rodada')).toBeVisible()
+  await beat(host)
+  await press(host, /^Passar para o time/)
+  await expect(host.getByRole('heading', { name: /^Passe o celular para/ })).toBeVisible()
+})
+
+test('trocar de aba esconde a carta com o prazo correndo', async ({ browser, page: host }) => {
+  await readyRoom(browser, host)
+  await closeRoom(host)
+  await press(host, 'Iniciar partida')
+  await beginTurn(host)
+  const word = (await host.getByTestId('card').textContent())!
+  const setHidden = (hidden: boolean) => host.evaluate((h) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => h })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
+  await setHidden(true)
+  await setHidden(false)
+  await expect(host.getByText('Carta escondida')).toBeVisible()
+  await expect(host.getByText(word)).toHaveCount(0)
+  await expect(button(host, 'Acertou')).toBeDisabled()
+  const before = await host.locator('.timer span').textContent()
+  await host.waitForTimeout(1500)
+  await expect(host.locator('.timer span')).not.toHaveText(before!)
+  await press(host, 'Revelar novamente')
+  await expect(host.getByTestId('card')).toHaveText(word)
+})
+
+test('duas abas do mesmo aparelho não comandam a partida juntas', async ({ browser, page: host }) => {
+  await readyRoom(browser, host)
+  await closeRoom(host)
+  const second = await host.context().newPage()
+  await second.goto('/')
+  await press(second, /Continuar partida/)
+  await expect(second.getByRole('heading', { name: 'Pronto para jogar' })).toBeVisible()
+  await expect(host.getByRole('heading', { name: 'Partida aberta em outra aba' })).toBeVisible()
+  await press(host, 'Jogar nesta aba')
+  await expect(host.getByRole('heading', { name: 'Pronto para jogar' })).toBeVisible()
+  await expect(second.getByRole('heading', { name: 'Partida aberta em outra aba' })).toBeVisible()
+})
+
+test('organizador não joga; remoção, movimento e regras por rodada na sala', async ({ browser, page: host }) => {
+  const code = await createRoom(host, { organizer: true })
+  await expect(button(host, /Minhas palavras/)).toHaveCount(0)
+  const people: Page[] = []
+  for (const n of ['Ju', 'Bia', 'Leo', 'Rui', 'Extra']) {
+    const p = await newPerson(browser)
+    await join(p, `/sala/${code}`, n, wordsFor(n))
+    people.push(p)
+  }
+  await expect(host.getByText('5 de 5 prontas')).toBeVisible()
+  await press(host, 'Remover Extra')
+  await host.getByRole('dialog').getByRole('button', { name: 'Remover' }).click()
+  await expect(host.getByText('4 de 4 prontas')).toBeVisible()
+  await expect(people[4]!.getByText('Sua inscrição foi removida')).toBeVisible()
+
+  await press(host, 'Mover Ju para o time Turquesa')
+  await expect(host.getByText('Time Coral: falta 1 pessoa')).toBeVisible()
+  await expect(button(host, 'Fechar sala e jogar')).toBeDisabled()
+  await press(host, 'Sortear equipes')
+  await expect(button(host, 'Fechar sala e jogar')).toBeEnabled()
+
+  await press(host, 'Ajustar')
+  await host.getByLabel('Personalizar por rodada').click()
+  await host.locator('summary').first().click()
+  await host.getByRole('radio', { name: 'Sem pulos' }).first().check()
+  await host.getByLabel('Personalizar por rodada').click()
+  await expect(host.getByRole('heading', { name: 'Voltar à regra única?' })).toBeVisible()
+  await host.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).click()
+  await press(host, 'Salvar regras')
+  await expect(host.getByText('Descrição livre: Sem pulos')).toBeVisible()
+
+  await closeRoom(host)
+  await expect(host.locator('.teams li')).toHaveCount(4)
+  await expect(host.getByText('Os 12 papelitos estão gravados')).toBeVisible()
+  await expect(host.locator('.teams')).not.toContainText('Gu')
+  await expect(people[0]!.getByRole('heading', { name: 'Pode guardar o celular' })).toBeVisible()
+  await press(host, 'Iniciar partida')
+  await beginTurn(host)
+  await expect(button(host, /^Pular/)).toBeDisabled()
+  await expect(button(host, /^Pular/)).toContainText('proibido nesta rodada')
+})
+
+test('falha no envio preserva o rascunho, inclusive após recarga', async ({ browser, page: host }) => {
+  const code = await createRoom(host)
+  const ju = await newPerson(browser)
+  await join(ju, `/sala/${code}`, 'Ju')
+  await ju.getByLabel('Palavra 1').fill('um')
+  await ju.getByLabel('Palavra 1').press('Enter')
+  await expect(ju.getByLabel('Palavra 2')).toBeFocused()
+  await ju.getByLabel('Palavra 2').fill('UM ')
+  await ju.getByLabel('Palavra 3').fill('três')
+  await press(ju, 'Enviar palavras')
+  await expect(ju.getByText('Você já escreveu essa.')).toBeVisible()
+  await ju.getByLabel('Palavra 2').fill('dois')
+  await ju.route('**/words', (r) => r.abort())
+  await press(ju, 'Enviar palavras')
+  await expect(ju.getByRole('alert').first()).toContainText('Sem conexão')
+  await ju.unroute('**/words')
+  await ju.reload()
+  await expect(ju.getByLabel('Palavra 2')).toHaveValue('dois')
+  await press(ju, 'Enviar palavras')
+  await expect(ju.getByRole('heading', { name: 'Palavras enviadas' })).toBeVisible()
+  await press(ju, 'Editar minhas palavras')
+  await expect(ju.getByText('Só vale a última versão confirmada')).toBeVisible()
+  await expect(ju.getByLabel('Palavra 3')).toHaveValue('três')
+})

@@ -1,0 +1,68 @@
+// Todas as constantes e padrões do jogo. Troque o nome da brincadeira aqui.
+import type { SkipRule } from './rules.ts'
+
+export const APP_NAME = 'Passa a Pista'
+export const APP_TAGLINE = 'Quatro rodadas, as mesmas palavras, cada vez menos pistas.'
+
+export interface RoundInfo {
+  name: string
+  /** Lembrete curto, exibido durante o turno. */
+  hint: string
+  can: string
+  cannot: string
+}
+
+/** Quantidade e ordem fixas por definição do jogo. */
+export const ROUNDS: readonly [RoundInfo, RoundInfo, RoundInfo, RoundInfo] = [
+  {
+    name: 'Descrição livre',
+    hint: 'Fale à vontade. Sem gestos.',
+    can: 'Dê quantas pistas verbais quiser.',
+    cannot: 'Não diga parte da resposta, não soletre, não dê iniciais e não faça gestos.',
+  },
+  {
+    name: 'Uma palavra',
+    hint: 'Uma única palavra. Pode repetir.',
+    can: 'Escolha uma única palavra como pista e repita a mesma.',
+    cannot: 'Não troque a pista, não complete com frase e não faça gestos.',
+  },
+  {
+    name: 'Mímica',
+    hint: 'Só gestos. Nenhum som.',
+    can: 'Use movimentos do corpo e expressões faciais.',
+    cannot: 'Não fale, não emita sons e não simule a palavra com os lábios.',
+  },
+  {
+    name: 'Som',
+    hint: 'Só um barulho. Pode repetir.',
+    can: 'Faça um barulho e repita quanto quiser.',
+    cannot: 'Não use palavras, não cante letra, não aponte e não faça mímica.',
+  },
+]
+export const ROUND_COUNT = ROUNDS.length
+
+export const WORDS_PER_PERSON = { min: 1, max: 5, default: 3 } as const
+export const TURN_SECONDS = { options: [30, 45, 60, 90], default: 60 } as const
+export const SKIP_LIMIT = { min: 1, max: 10, default: 2 } as const
+export const SKIP_COSTS = [0, 1, 2] as const
+export const DEFAULT_SKIP_RULE: SkipRule = { mode: 'unlimited', limit: null, scope: null, costPoints: 0 }
+
+export const MIN_PER_TEAM = 2
+export const MAX_MEMBERS = 30
+export const DEFAULT_TEAM_NAMES: [string, string] = ['Coral', 'Turquesa']
+
+export const NAME_MAX = 24
+export const TEAM_NAME_MAX = 16
+export const WORD_MAX = 60
+
+/** Sem 0/O, 1/I/L: nada que se confunda ao ditar o código. */
+export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+export const CODE_LENGTH = 6
+
+export const LOBBY_POLL_MS = 2000
+export const ROOM_TTL_MS = 24 * 60 * 60 * 1000
+
+export const COUNTDOWN_MS = 3000
+/** Janela em que um segundo toque é tratado como toque duplo e ignorado. */
+export const TAP_GUARD_MS = 400
+export const URGENT_SECONDS = 10
