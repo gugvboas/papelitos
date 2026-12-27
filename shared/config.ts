@@ -15,10 +15,10 @@ export interface RoundInfo {
 /** Quantidade e ordem fixas por definição do jogo. */
 export const ROUNDS: readonly [RoundInfo, RoundInfo, RoundInfo, RoundInfo] = [
   {
-    name: 'Descrição livre',
-    hint: 'Fale à vontade. Sem gestos.',
-    can: 'Dê quantas pistas verbais quiser.',
-    cannot: 'Não diga parte da resposta, não soletre, não dê iniciais e não faça gestos.',
+    name: 'Uma frase',
+    hint: 'Uma única frase. Pode repetir.',
+    can: 'Descreva a palavra em uma única frase e repita a mesma.',
+    cannot: 'Não emende outra frase, não diga parte da resposta, não soletre, não dê iniciais e não faça gestos.',
   },
   {
     name: 'Uma palavra',

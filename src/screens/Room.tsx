@@ -5,6 +5,7 @@ import { Brand, Notice, Page } from '../components/ui.tsx'
 import { api, messageOf, RequestError } from '../lib/api.ts'
 import { navigate } from '../lib/router.ts'
 import { HostClosed, HostLobby } from './HostLobby.tsx'
+import { isLending, LendPhone, LendSection } from './LendPhone.tsx'
 import { readDraft, WordsForm } from './WordsForm.tsx'
 
 type Status =
@@ -125,6 +126,7 @@ function Join({ code, closed, removed, onJoined }: { code: string; closed: boole
 }
 
 function Guest({ view, refresh, warning }: { view: RoomView; refresh: () => Promise<void>; warning: React.ReactNode }) {
+  const [lending, setLending] = useState(() => isLending(view.code))
   const me = view.members.find((m) => m.id === view.meId)!
   if (view.phase === 'closed') {
     return (
@@ -134,9 +136,13 @@ function Guest({ view, refresh, warning }: { view: RoomView; refresh: () => Prom
         <p className="lead">A partida vai acontecer no aparelho do anfitrião.</p>
         {readDraft(view.code, me.id) && <Notice>A sala fechou antes de você salvar a última edição. Ela não entrou na partida.</Notice>}
         <p>Você joga pelo time <strong className={`team-name team-${me.team}`}>{view.teamNames[me.team]}</strong>.</p>
+        {view.members.filter((m) => m.addedByMe).map((m) => (
+          <p key={m.id}>{m.name} joga pelo time <strong className={`team-name team-${m.team}`}>{view.teamNames[m.team]}</strong>.</p>
+        ))}
       </Page>
     )
   }
+  if (lending) return <LendPhone view={view} warning={warning} onChanged={() => void refresh()} onDone={() => setLending(false)} />
   const readyCount = view.members.filter((m) => m.ready).length
   return (
     <Page>
@@ -144,6 +150,7 @@ function Guest({ view, refresh, warning }: { view: RoomView; refresh: () => Prom
       <p className="room-tag">Sala <strong>{view.code}</strong> · {me.name}</p>
       {warning}
       <WordsForm code={view.code} me={me.id} count={view.wordsPerPerson} ready={me.ready} onSaved={() => void refresh()} />
+      <LendSection view={view} onLend={() => setLending(true)} refresh={refresh} />
       <p className="muted">{readyCount} de {view.members.length} já enviaram. Anfitrião: {view.hostName}.</p>
     </Page>
   )

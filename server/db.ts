@@ -47,6 +47,17 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   count    INTEGER NOT NULL,
   reset_at BIGINT NOT NULL
 );
+-- Quem entra por um celular emprestado não tem sessão própria (session_id nulo).
+-- A checagem evita travar a tabela a cada início da função.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = current_schema() AND table_name = 'members' AND column_name = 'added_by') THEN
+    ALTER TABLE members
+      ALTER COLUMN session_id DROP NOT NULL,
+      ADD COLUMN added_by INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
+      ADD COLUMN request_id TEXT;
+  END IF;
+END $$;
 COMMIT;
 `
 

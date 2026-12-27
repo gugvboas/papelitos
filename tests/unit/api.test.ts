@@ -153,6 +153,60 @@ describe('coleta', () => {
   })
 })
 
+describe('celular emprestado', () => {
+  const lend = (c: Client, url: string, name: string, requestId = `pedido-${name}`) =>
+    c.req('POST', `${url}/members`, { requestId, name, words: wordsOf(name) })
+  const viewOf = async (c: Client, url: string) => (await c.req('GET', url)).body as RoomView
+
+  it('uma sala inteira com dois celulares, e as palavras de quem pegou emprestado não voltam', async () => {
+    const { host, url } = await room()
+    const ju = await guest(url, 'Ju')
+    await submit(host, url, 'Gu')
+    await submit(ju, url, 'Ju')
+    expect((await lend(host, url, 'Bia')).status).toBe(204)
+    expect((await lend(ju, url, 'Leo')).status).toBe(204)
+    const { members } = await viewOf(ju, url)
+    expect(members.map((m) => [m.name, m.ready, m.addedByMe])).toEqual([
+      ['Gu', true, false], ['Ju', true, false], ['Bia', true, false], ['Leo', true, true],
+    ])
+    expect((await ju.req('GET', `${url}/words`)).body.words).toEqual(wordsOf('Ju'))
+    const pkg = (await host.req('POST', `${url}/close`)).body as GamePackage
+    expect(pkg.cards).toHaveLength(12)
+    expect(pkg.teams.flatMap((t) => t.players.map((p) => p.name)).sort()).toEqual(['Bia', 'Gu', 'Ju', 'Leo'])
+    expect(ju.traffic).not.toContain('segredo-Leo')
+    expect((await lend(ju, url, 'Tarde')).body.code).toBe('room_closed')
+  })
+
+  it('reenvio não duplica, nome repetido sugere outro e palavras inválidas não inscrevem ninguém', async () => {
+    const { host, url } = await room({ hostPlays: false })
+    const all = await Promise.all([1, 2, 3].map(() => lend(host, url, 'Bia')))
+    expect(all.map((r) => r.status)).toEqual([204, 204, 204])
+    expect((await lend(host, url, 'bia', 'outro-pedido')).body.suggestion).toBe('bia 2')
+    const bad = await host.req('POST', `${url}/members`, { requestId: 'pedido-ruim', name: 'Leo', words: ['a', 'A', ''] })
+    expect(bad.body.problems).toEqual([null, 'duplicate', 'empty'])
+    expect((await viewOf(host, url)).members.map((m) => m.name)).toEqual(['Bia'])
+  })
+
+  it('só quem está na sala empresta, e cada um remove só quem inscreveu', async () => {
+    const { host, url } = await room()
+    const ju = await guest(url, 'Ju')
+    const rui = await guest(url, 'Rui')
+    const outsider = await new Client().open()
+    expect((await lend(outsider, url, 'Intruso')).status).toBe(403)
+    await lend(ju, url, 'Leo')
+    const id = (await viewOf(ju, url)).members.find((m) => m.name === 'Leo')!.id
+    expect((await rui.req('DELETE', `${url}/members/${id}`)).status).toBe(403)
+    expect((await ju.req('DELETE', `${url}/members/${id}`)).status).toBe(204)
+    expect(await countRows('words')).toBe(0)
+    // Remover o dono do aparelho mantém quem entrou por ele, mas ele perde o acesso.
+    await lend(ju, url, 'Leo', 'segunda-vez')
+    const { members } = await viewOf(host, url)
+    await host.req('DELETE', `${url}/members/${members.find((m) => m.name === 'Ju')!.id}`)
+    expect((await ju.req('DELETE', `${url}/members/${members.find((m) => m.name === 'Leo')!.id}`)).status).toBe(403)
+    expect((await viewOf(host, url)).members.map((m) => m.name)).toEqual(['Gu', 'Rui', 'Leo'])
+  })
+})
+
 describe('requisições simultâneas', () => {
   it('criar, entrar e fechar em paralelo não duplicam nada', async () => {
     const host = await new Client().open()

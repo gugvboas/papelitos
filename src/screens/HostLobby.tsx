@@ -8,6 +8,7 @@ import { Brand, Confirm, Dialog, Notice, Page } from '../components/ui.tsx'
 import { api, messageOf } from '../lib/api.ts'
 import { navigate } from '../lib/router.ts'
 import { closeAndPlay, StorageError, unfinishedGame } from '../lib/startGame.ts'
+import { isLending, LendPhone, LendSection } from './LendPhone.tsx'
 import { WordsForm } from './WordsForm.tsx'
 
 async function copy(text: string): Promise<boolean> {
@@ -52,7 +53,7 @@ function Invite({ view }: { view: RoomView }) {
 }
 
 export function HostLobby({ view, refresh, warning }: { view: RoomView; refresh: () => Promise<void>; warning: React.ReactNode }) {
-  const [screen, setScreen] = useState<'lobby' | 'words' | 'settings'>('lobby')
+  const [screen, setScreen] = useState<'lobby' | 'words' | 'settings' | 'lend'>(() => (isLending(view.code) ? 'lend' : 'lobby'))
   const [removing, setRemoving] = useState<MemberView | null>(null)
   const [closing, setClosing] = useState(false)
   const [ending, setEnding] = useState(false)
@@ -79,6 +80,7 @@ export function HostLobby({ view, refresh, warning }: { view: RoomView; refresh:
       </Page>
     )
   }
+  if (screen === 'lend') return <LendPhone view={view} warning={warning} onChanged={() => void refresh()} onDone={() => setScreen('lobby')} />
   if (screen === 'settings') return <Settings view={view} onDone={() => { setScreen('lobby'); void refresh() }} />
 
   const blockers = closeBlockers(view.members, view.teamNames)
@@ -121,6 +123,7 @@ export function HostLobby({ view, refresh, warning }: { view: RoomView; refresh:
           ))}
         </div>
       </section>
+      <LendSection view={view} onLend={() => setScreen('lend')} refresh={refresh} />
       <section className="panel">
         <div className="section-head">
           <h2>Regras da partida</h2>

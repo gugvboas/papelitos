@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { beat, beginTurn, button, closeRoom, press, readyRoom } from './helpers.ts'
+import { beat, beginTurn, button, closeRoom, peek, press, readyRoom } from './helpers.ts'
 
 const LONG = 'Aquele constrangimento extraordinariamente inconstitucional!!'.slice(0, 60)
 const UNBROKEN = 'W'.repeat(60)
@@ -48,14 +48,17 @@ for (const [width, height, zoom] of [[320, 568, 1], [390, 844, 1], [390, 844, 1.
     await shot('09-contagem')
     await expect(host.getByTestId('card')).toBeVisible({ timeout: 6000 })
     for (const n of [/^Pular/, 'Acertou', /^Desfazer/, 'Pausar']) await inside(host, n)
+    await shot('10-turno-escondida')
     const wanted = new Set([LONG, UNBROKEN, 'guarda-chuva'])
     for (let i = 0; i < 12 && wanted.size; i++) {
       await beat(host)
-      const word = (await host.getByTestId('card').textContent())!
+      const word = await peek(host)
       if (wanted.delete(word)) {
-        await shot(`10-turno-${word.slice(0, 6).trim()}`)
-        const fits = await host.getByTestId('card').evaluate((c) => c.scrollHeight <= c.clientHeight + 1 && c.scrollWidth <= c.clientWidth + 1)
-        expect(fits, `"${word}" cabe inteira na carta`).toBe(true)
+        await peek(host, async () => {
+          await shot(`10-turno-${word.slice(0, 6).trim()}`)
+          const fits = await host.locator('.card-face').evaluate((c) => c.scrollHeight <= c.clientHeight + 1 && c.scrollWidth <= c.clientWidth + 1)
+          expect(fits, `"${word}" cabe inteira na carta`).toBe(true)
+        })
       }
       await press(host, 'Acertou')
     }

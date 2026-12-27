@@ -55,6 +55,18 @@ export async function closeRoom(host: Page) {
   await expect(host.getByRole('heading', { name: 'Pronto para jogar' })).toBeVisible()
 }
 
+/** Segura a carta, lê a palavra (e roda `during`, se houver) e solta. */
+export async function peek(p: Page, during?: () => Promise<void>) {
+  const box = (await p.getByTestId('card').boundingBox())!
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height - 20)
+  await p.mouse.down()
+  const word = (await p.locator('.card-word').textContent())!
+  await during?.()
+  await p.mouse.up()
+  await expect(p.locator('.card-word')).toHaveCount(0)
+  return word
+}
+
 /** Intervalo humano: toques mais próximos que isso contam como toque duplo. */
 export const beat = (p: Page) => p.waitForTimeout(430)
 

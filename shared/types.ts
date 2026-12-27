@@ -31,6 +31,8 @@ export interface MemberView {
   team: TeamIndex
   ready: boolean
   isHost: boolean
+  /** Inscrita pelo aparelho de quem consulta, sem celular próprio. */
+  addedByMe: boolean
 }
 
 export interface RoomView extends RoomSettings {
@@ -44,6 +46,13 @@ export interface RoomView extends RoomSettings {
   meId: string | null
   /** Só para o anfitrião; null quando não há endereço alcançável por outros celulares. */
   inviteUrl: string | null
+}
+
+/** Inscrição de quem usa um celular emprestado: nome e palavras de uma vez. */
+export interface AddGuestInput {
+  requestId: string
+  name: string
+  words: string[]
 }
 
 export interface CreateRoomInput extends RoomSettings {

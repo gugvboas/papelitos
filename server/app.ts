@@ -101,6 +101,10 @@ export async function buildApp({ db, env, distDir, now = Date.now }: AppOptions)
     await guarded(req, (s) => rooms.join(s, req.params.code, req.body))
     return done(reply)
   })
+  app.post<P>('/api/rooms/:code/members', async (req, reply) => {
+    await guarded(req, (s) => rooms.addGuest(s, req.params.code, req.body))
+    return done(reply)
+  })
   app.get<P>('/api/rooms/:code/words', async (req) =>
     guarded(req, async (s) => ({ words: await rooms.myWords(s, req.params.code) })))
   app.put<P>('/api/rooms/:code/words', async (req, reply) => {
