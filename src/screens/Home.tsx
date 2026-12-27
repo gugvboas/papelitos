@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { APP_NAME, APP_TAGLINE, CODE_LENGTH, ROUNDS } from '../../shared/config.ts'
 import type { GameState } from '../../shared/engine.ts'
 import { isValidCode, normalizeCode } from '../../shared/text.ts'
+import { HowToPlay } from '../components/HowToPlay.tsx'
 import { Confirm, Notice, Page } from '../components/ui.tsx'
 import { navigate } from '../lib/router.ts'
 import { unfinishedGame } from '../lib/startGame.ts'
@@ -45,6 +46,7 @@ export function Home() {
         {error && <Notice tone="error">{error}</Notice>}
         <button className="btn">Entrar com código</button>
       </form>
+      <HowToPlay />
       {confirming && (
         <Confirm title="Criar outra sala?" confirm="Criar sala" onConfirm={() => navigate('/criar')} onClose={() => setConfirming(false)}>
           <p>A partida em andamento continua salva até você fechar a nova sala. Nesse momento ela é substituída.</p>

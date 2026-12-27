@@ -65,6 +65,13 @@ button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .slips i:nth-child(2) { left: 3.4rem; top: 0.5rem; background: var(--coral); transform: rotate(6deg); }
 .slips i:nth-child(3) { left: 6.6rem; top: 1.1rem; background: var(--turq); transform: rotate(-4deg); }
 
+.howto { display: grid; gap: 0.9rem; }
+.howto h2 { font-size: 1.35rem; margin-top: 0.5rem; }
+.steps { display: grid; gap: 0.5rem; padding-left: 1.4rem; }
+.steps li::marker { color: var(--sun); font-weight: 800; }
+.rounds { list-style: none; display: grid; gap: 0.75rem; }
+.rounds h3 { font-size: 1.15rem; color: var(--sun); }
+
 /* botões */
 .btn {
   min-height: 48px; padding: 0.6rem 1rem; border-radius: 12px; border: 1.5px solid var(--line); background: var(--night-2);
