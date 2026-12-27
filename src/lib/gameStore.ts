@@ -2,7 +2,7 @@
 import type { GameState } from '../../shared/engine.ts'
 import { randomId } from '../../shared/random.ts'
 
-const DB_NAME = 'passa-a-pista'
+const DB_NAME = 'papelitos'
 const STORE = 'game'
 const KEY = 'current'
 

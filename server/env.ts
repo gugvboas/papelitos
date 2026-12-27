@@ -3,19 +3,24 @@ import { networkInterfaces } from 'node:os'
 export interface ServerEnv {
   port: number
   host: string
-  databasePath: string
-  /** Endereço público usado no convite e no QR Code. Ex.: https://pista.exemplo.com */
+  /** Sem URL, usa o Postgres embutido em `dataDir`. */
+  databaseUrl: string | null
+  dataDir: string | undefined
+  /** Endereço público usado no convite e no QR Code. Ex.: https://papelitos.exemplo.com */
   publicOrigin: string | null
   trustProxy: boolean | string
 }
 
 export function readEnv(e: NodeJS.ProcessEnv = process.env): ServerEnv {
-  const origin = e.PUBLIC_ORIGIN?.trim()
+  // Na Vercel, o convite usa sempre o endereço público de produção, que não pede login.
+  const production = e.VERCEL_ENV === 'production' && e.VERCEL_PROJECT_PRODUCTION_URL
+  const origin = e.PUBLIC_ORIGIN?.trim() || (production ? `https://${production}` : '')
   const proxy = e.TRUST_PROXY?.trim()
   return {
     port: Number(e.PORT ?? 3000),
     host: e.HOST ?? '0.0.0.0',
-    databasePath: e.DATABASE_PATH ?? 'data/papelitos.db',
+    databaseUrl: e.DATABASE_URL?.trim() || null,
+    dataDir: e.DATA_DIR === 'memory' ? undefined : (e.DATA_DIR ?? 'data/pg'),
     publicOrigin: origin ? new URL(origin).origin : null,
     trustProxy: !proxy || proxy === 'false' ? false : proxy === 'true' ? true : proxy,
   }

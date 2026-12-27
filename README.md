@@ -1,49 +1,39 @@
-# Passa a Pista
+# Papelitos
 
 Papelitos em quatro rodadas. Cada pessoa escreve palavras em segredo no próprio celular. Depois, a partida inteira acontece em **um só aparelho**, que passa de mão em mão e não precisa mais de internet.
 
-"Passa a Pista" é nome provisório: troque em `shared/config.ts`, `index.html` e `public/manifest.webmanifest`.
+Para trocar o nome, edite `shared/config.ts`, `index.html` e `public/manifest.webmanifest`.
 
-## Rodar
+## Rodar no computador
 
-Requer Node 22.18 ou mais novo. Não há banco para instalar: o SQLite vem no Node e o arquivo é criado sozinho.
+Requer Node 22.18 ou mais novo. Não precisa instalar banco: sem `DATABASE_URL`, o servidor usa um Postgres embutido em `data/pg`.
 
 ```bash
 npm ci
 npm run dev        # desenvolvimento em http://localhost:5173
-npm run build      # confere tipos, gera dist/ e o service worker
-npm start          # produção na porta 3000, servindo interface e API
 npm test           # unidade e API
 npm run test:e2e   # build + navegadores separados (na primeira vez: npx playwright install chromium)
 ```
 
-Configuração em `.env.example`. Nenhuma variável é segredo. Para usar o arquivo: `node --env-file=.env server/index.ts`.
+Para testar a API contra um Postgres de verdade, com conexões simultâneas: `TEST_DATABASE_URL=postgres://… npm test`. **Use um banco só de teste: as tabelas são esvaziadas.**
 
-## Jogar com celulares de verdade
+## Publicar na Vercel
 
-O caminho mais rápido, sem custo, é um túnel HTTPS até o seu computador. Ele só precisa ficar ligado até **Pronto para jogar**.
+1. Em vercel.com, **Add New → Project** e importe este repositório. Não mude nada: `vercel.json` já define o build.
+2. No projeto, **Storage → Create Database → Neon**, plano gratuito, região **São Paulo**. Conecte ao projeto: isso cria a `DATABASE_URL`.
+3. Em **Deployments**, faça **Redeploy** do último. A primeira publicação, sem banco, abre a página mas não cria salas.
+4. Abra `https://SEU-PROJETO.vercel.app/api/health`. Se aparecer `{"ok":true}`, o banco conectou.
 
-1. `npm ci && npm run build`
-2. Em um terminal: `cloudflared tunnel --url http://localhost:3000`. Copie a URL `https://….trycloudflare.com`.
-3. Em outro: `PUBLIC_ORIGIN=https://….trycloudflare.com TRUST_PROXY=loopback npm start`
-4. No celular principal, abra essa URL (não o `localhost`), crie a sala e mostre o QR Code.
-5. Feche a sala. O pacote local está pronto quando aparecem **dois ✓** na tela *Pronto para jogar*: papelitos gravados e recarga sem internet. Para confirmar, ligue o modo avião e recarregue a página.
+As tabelas são criadas sozinhas. O convite usa sempre o domínio de produção. Cada push na `main` publica de novo.
 
-Na mesma rede Wi-Fi também dá para abrir `http://IP-DO-COMPUTADOR:3000`. A partida funciona, mas sem HTTPS o navegador não permite recarregar offline nem manter a tela acesa, e o app avisa isso.
+### Jogar
 
-### Publicar
+1. No celular principal, abra o endereço, crie a sala e mostre o QR Code.
+2. Feche a sala. O pacote local está pronto quando aparecem **dois ✓** na tela *Pronto para jogar*: papelitos gravados e recarga sem internet. Para confirmar, ligue o modo avião e recarregue a página.
 
-Qualquer hospedagem que rode um contêiner com **volume persistente** serve. O `Dockerfile` guarda o banco em `/data`.
+### Outro servidor
 
-```bash
-docker build -t passa-a-pista .
-docker run -p 3000:3000 -v pista:/data -e PUBLIC_ORIGIN=https://seu-dominio passa-a-pista
-```
-
-- `PUBLIC_ORIGIN` precisa ser a URL HTTPS final: entra no convite e liga o cookie `Secure`.
-- `TRUST_PROXY=true` só se o servidor for alcançável apenas pelo proxy da hospedagem. Sem isso, o limite de tentativas vale para todos juntos.
-- Use **uma instância**: o limite de tentativas fica em memória e o SQLite em um arquivo.
-- Plataformas serverless ou com disco efêmero (como a Vercel) perderiam as salas. Exigiriam trocar `server/db.ts` por um banco externo.
+Qualquer máquina com Node e Postgres serve: `npm ci && npm run build`, depois `npm start` com as variáveis de `.env.example`.
 
 ## Como funciona
 
@@ -51,13 +41,14 @@ docker run -p 3000:3000 -v pista:/data -e PUBLIC_ORIGIN=https://seu-dominio pass
 |---|---|
 | `shared/engine.ts` | Regras da partida em funções puras: `reduce(estado, ação, { now, rng })` |
 | `shared/config.ts` | Constantes, padrões e textos das rodadas |
-| `server/` | API Fastify e SQLite, só para a coleta |
+| `server/` | API Fastify e Postgres, só para a coleta. `vercel.ts` é a entrada da função, `index.ts` a do servidor próprio |
 | `src/` | React. `lib/gameStore.ts` guarda a partida no IndexedDB |
+| `scripts/build-vercel.ts` | Monta `.vercel/output`: arquivos na CDN e a API em uma função |
 | `scripts/build-sw.ts` | Service worker com a lista exata de arquivos do build |
 
 ### Escolhas
 
-- **Sem etapa de build no servidor.** O Node 22 executa TypeScript direto, e `node:sqlite` evita dependência nativa. O módulo ainda é marcado como experimental e mostra um aviso na partida do servidor.
+- **Uma sala, uma fila.** Cada alteração trava a linha da sala no banco. Envio e fechamento simultâneos nunca se misturam.
 - **O sorteio vem no pacote.** Equipe inicial e filas são sorteadas no fechamento. Recuperar após queda de rede devolve sempre a mesma partida.
 - **Autoria apagada no fechamento.** O pacote não diz quem escreveu, e a relação palavra e pessoa é removida do banco.
 - **Toque duplo.** A lógica ignora um segundo toque em menos de 400 ms.
@@ -70,11 +61,11 @@ docker run -p 3000:3000 -v pista:/data -e PUBLIC_ORIGIN=https://seu-dominio pass
 - Depois do fechamento, o celular principal contém todas as respostas. As telas evitam revelação acidental, mas quem tiver acesso técnico ao armazenamento do aparelho consegue lê-las.
 - A partida não pode ser retomada em outro telefone.
 - O cronômetro usa o relógio do aparelho para sobreviver a recargas. Mudar a hora do celular no meio do turno altera o tempo.
-- O servidor não registra requisições, nomes ou palavras. Encerrar a sala apaga os dados na hora. Salas sem uso por 24 horas são apagadas em até 15 minutos.
+- O servidor não registra nomes nem palavras. Encerrar a sala apaga os dados na hora. Salas sem uso por 24 horas deixam de abrir e são apagadas na limpeza diária ou quando alguém cria outra sala. O provedor do banco pode manter um histórico curto para recuperação.
 - O navegador pode descartar dados locais se o aparelho ficar sem espaço ou em aba anônima.
 
 ## O que foi verificado
 
-**Em navegador (Chromium automatizado):** 53 testes de unidade e API e 10 de ponta a ponta. Incluem a coleta com quatro navegadores isolados, leitura do QR Code, convidados desconectados, quatro rodadas com 48 acertos sem rede, recarga offline no meio do turno, perda de resposta ao fechar, pulos, abas duplicadas e layout em 320 × 568, 390 × 844 e texto a 150%.
+**Em navegador (Chromium automatizado):** 55 testes de unidade e API e 10 de ponta a ponta. Os de ponta a ponta rodaram com a mesma função empacotada para a Vercel, em um emulador local simples, e Postgres 16. Incluem quatro navegadores isolados, leitura do QR Code, convidados desconectados, quatro rodadas com 48 acertos sem rede, recarga offline no meio do turno, perda de resposta ao fechar, abas duplicadas e layout em 320 × 568, 390 × 844 e texto a 150%.
 
-**Ainda não verificado:** celulares físicos, Safari/iOS, Firefox, vibração e tela sempre acesa em aparelho real, construção da imagem Docker e publicação com HTTPS. O túnel acima também não foi executado.
+**Ainda não verificado:** publicação real na Vercel com Neon, celulares físicos, Safari/iOS, Firefox, vibração e tela sempre acesa em aparelho real.
