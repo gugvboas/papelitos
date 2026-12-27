@@ -84,7 +84,7 @@ test('percurso decisivo: quatro celulares na coleta, um só aparelho sem rede at
   await beat(host)
   await press(host, 'Jogar de novo com as mesmas palavras')
   await expect(host.getByRole('heading', { name: 'Pronto para jogar' })).toBeVisible()
-  expect(await host.title()).toBe('Passa a Pista')
+  expect(await host.title()).toBe('Papelitos')
 })
 
 test('queda de rede ao fechar recupera o mesmo pacote', async ({ browser, page: host }) => {

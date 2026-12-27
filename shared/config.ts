@@ -1,7 +1,7 @@
 // Todas as constantes e padrões do jogo. Troque o nome da brincadeira aqui.
 import type { SkipRule } from './rules.ts'
 
-export const APP_NAME = 'Passa a Pista'
+export const APP_NAME = 'Papelitos'
 export const APP_TAGLINE = 'Quatro rodadas, as mesmas palavras, cada vez menos pistas.'
 
 export interface RoundInfo {

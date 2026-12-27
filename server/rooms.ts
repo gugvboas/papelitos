@@ -7,7 +7,7 @@ import { cryptoRng, randomId, shuffle } from '../shared/random.ts'
 import { isValidRoundRules } from '../shared/rules.ts'
 import { checkWords, cleanText, isValidCode, isValidName, isValidTeamName, normalizeCode, textKey } from '../shared/text.ts'
 import type { CreateRoomInput, GamePackage, MemberView, RoomSettings, RoomView, TeamIndex } from '../shared/types.ts'
-import { transaction, type Db } from './db.ts'
+import type { Db, Queries } from './db.ts'
 import { ApiError } from './errors.ts'
 
 interface RoomRow {
@@ -28,8 +28,8 @@ interface MemberRow {
   name: string
   name_key: string
   team: TeamIndex
-  is_host: number
-  ready: number
+  is_host: boolean
+  ready: boolean
 }
 
 const TOUCH_EVERY_MS = 5 * 60 * 1000
@@ -39,6 +39,9 @@ const SESSION_MS = 30 * 24 * 60 * 60 * 1000
 const hash = (token: string) => createHash('sha256').update(token).digest('hex')
 const invalid = (message: string, extra?: Record<string, unknown>) => new ApiError(400, 'invalid', message, extra)
 const closed = () => new ApiError(409, 'room_closed', 'A sala já foi fechada. Esta alteração não entrou na partida.')
+
+const notMember = (room: RoomRow) =>
+  new ApiError(403, 'not_member', 'Entre na sala para continuar.', { phase: room.phase })
 
 type Body = Record<string, unknown>
 export const asBody = (v: unknown): Body => {
@@ -77,30 +80,32 @@ export class Rooms {
 
   // ---------- sessões ----------
 
-  createSession(): string {
+  async createSession(): Promise<string> {
     const token = randomBytes(32).toString('base64url')
-    this.db.prepare('INSERT INTO sessions (token_hash, last_seen) VALUES (?, ?)').run(hash(token), this.now())
+    await this.db.query('INSERT INTO sessions (token_hash, last_seen) VALUES ($1, $2)', [hash(token), this.now()])
     return token
   }
 
-  findSession(token: string | undefined): number | null {
+  async findSession(token: string | undefined): Promise<number | null> {
     if (!token) return null
-    const row = this.db.prepare('SELECT id, last_seen FROM sessions WHERE token_hash = ?').get(hash(token)) as
-      | { id: number; last_seen: number } | undefined
+    const [row] = await this.db.query<{ id: number; last_seen: number }>(
+      'SELECT id, last_seen FROM sessions WHERE token_hash = $1', [hash(token)],
+    )
     if (!row) return null
     if (this.now() - row.last_seen > TOUCH_EVERY_MS) {
-      this.db.prepare('UPDATE sessions SET last_seen = ? WHERE id = ?').run(this.now(), row.id)
+      await this.db.query('UPDATE sessions SET last_seen = $1 WHERE id = $2', [this.now(), row.id])
     }
     return row.id
   }
 
   // ---------- acesso ----------
 
-  private room(rawCode: string): RoomRow {
+  /** Com `lock`, alterações na mesma sala entram em fila até o fim da transação. */
+  private async room(q: Queries, rawCode: string, lock = false): Promise<RoomRow> {
     const code = normalizeCode(rawCode)
-    const row = isValidCode(code)
-      ? (this.db.prepare('SELECT * FROM rooms WHERE code = ?').get(code) as unknown as RoomRow | undefined)
-      : undefined
+    const [row] = isValidCode(code)
+      ? await q.query<RoomRow>(`SELECT * FROM rooms WHERE code = $1 ${lock ? 'FOR UPDATE' : ''}`, [code])
+      : []
     if (!row) throw new ApiError(404, 'room_not_found', 'Não achamos essa sala. Confira o código.')
     if (row.phase === 'ended') throw new ApiError(410, 'room_ended', 'Esta sala foi encerrada pelo anfitrião.')
     if (row.phase === 'expired' || this.now() - row.last_activity > ROOM_TTL_MS) {
@@ -109,37 +114,42 @@ export class Rooms {
     return row
   }
 
-  private hostRoom(session: number, code: string): RoomRow {
-    const room = this.room(code)
+  /** Executa `fn` com a sala travada e registra a atividade. */
+  private change<T>(code: string, fn: (q: Queries, room: RoomRow) => Promise<T>): Promise<T> {
+    return this.db.transaction(async (q) => {
+      const room = await this.room(q, code, true)
+      const out = await fn(q, room)
+      await q.query('UPDATE rooms SET last_activity = $1 WHERE id = $2', [this.now(), room.id])
+      return out
+    })
+  }
+
+  private assertHost(session: number, room: RoomRow) {
     if (room.host_session !== session) throw new ApiError(403, 'not_host', 'Só o anfitrião pode fazer isso.')
-    return room
   }
 
-  private openHostRoom(session: number, code: string): RoomRow {
-    const room = this.hostRoom(session, code)
-    if (room.phase !== 'open') throw closed()
-    return room
+  /** Alteração que só o anfitrião faz, e só com a sala aberta. */
+  private hostChange(session: number, code: string, fn: (q: Queries, room: RoomRow) => Promise<unknown>): Promise<void> {
+    return this.change(code, async (q, room) => {
+      this.assertHost(session, room)
+      if (room.phase !== 'open') throw closed()
+      await fn(q, room)
+    })
   }
 
-  private touch(room: RoomRow, force = true) {
-    if (force || this.now() - room.last_activity > TOUCH_EVERY_MS) {
-      this.db.prepare('UPDATE rooms SET last_activity = ? WHERE id = ?').run(this.now(), room.id)
-    }
+  private members(q: Queries, roomId: number): Promise<MemberRow[]> {
+    return q.query<MemberRow>('SELECT * FROM members WHERE room_id = $1 ORDER BY id', [roomId])
   }
 
-  private members(roomId: number): MemberRow[] {
-    return this.db.prepare('SELECT * FROM members WHERE room_id = ? ORDER BY id').all(roomId) as unknown as MemberRow[]
-  }
-
-  private me(session: number, room: RoomRow): MemberRow {
-    const row = this.db.prepare('SELECT * FROM members WHERE room_id = ? AND session_id = ?').get(room.id, session)
-    if (!row) throw new ApiError(403, 'not_member', 'Entre na sala para continuar.')
-    return row as unknown as MemberRow
+  private async me(q: Queries, session: number, room: RoomRow): Promise<MemberRow> {
+    const [row] = await q.query<MemberRow>('SELECT * FROM members WHERE room_id = $1 AND session_id = $2', [room.id, session])
+    if (!row) throw notMember(room)
+    return row
   }
 
   // ---------- sala ----------
 
-  create(session: number, raw: unknown): { code: string } {
+  async create(session: number, raw: unknown): Promise<{ code: string }> {
     const b = asBody(raw) as Body & Partial<CreateRoomInput>
     const settings = parseSettings(b)
     const hostName = parseName(b.hostName)
@@ -149,39 +159,39 @@ export class Rooms {
     if (!Number.isInteger(n) || n! < WORDS_PER_PERSON.min || n! > WORDS_PER_PERSON.max) {
       throw invalid(`Cada pessoa envia de ${WORDS_PER_PERSON.min} a ${WORDS_PER_PERSON.max} palavras.`)
     }
-    return transaction(this.db, () => {
-      // Reenvio da mesma criação devolve a sala que já existe.
-      const existing = this.db.prepare('SELECT code FROM rooms WHERE host_session = ? AND request_id = ?').get(session, requestId)
-      if (existing) return { code: existing.code as string }
-      const code = this.freshCode()
-      const { lastInsertRowid } = this.db.prepare(
-        `INSERT INTO rooms (code, phase, host_session, request_id, host_name, words_per_person, settings, last_activity)
-         VALUES (?, 'open', ?, ?, ?, ?, ?, ?)`,
-      ).run(code, session, requestId, hostName, n!, JSON.stringify(settings), this.now())
-      if (hostPlays) this.insertMember(Number(lastInsertRowid), session, hostName, 0, true)
-      return { code }
+    return this.db.transaction(async (q) => {
+      for (;;) {
+        const code = Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('')
+        const [room] = await q.query<{ id: number }>(
+          `INSERT INTO rooms (code, phase, host_session, request_id, host_name, words_per_person, settings, last_activity)
+           VALUES ($1, 'open', $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING RETURNING id`,
+          [code, session, requestId, hostName, n, JSON.stringify(settings), this.now()],
+        )
+        if (room) {
+          if (hostPlays) await this.insertMember(q, room.id, session, hostName, 0, true)
+          return { code }
+        }
+        // Conflito: ou é o reenvio da mesma criação, ou o código sorteado já existe.
+        const [existing] = await q.query<{ code: string }>(
+          'SELECT code FROM rooms WHERE host_session = $1 AND request_id = $2', [session, requestId],
+        )
+        if (existing) return existing
+      }
     })
   }
 
-  private freshCode(): string {
-    for (;;) {
-      const code = Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('')
-      if (!this.db.prepare('SELECT 1 FROM rooms WHERE code = ?').get(code)) return code
-    }
+  private async insertMember(q: Queries, roomId: number, session: number, name: string, team: TeamIndex, isHost: boolean) {
+    await q.query(
+      'INSERT INTO members (public_id, room_id, session_id, name, name_key, team, is_host) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+      [randomId(), roomId, session, name, textKey(name), team, isHost],
+    )
   }
 
-  private insertMember(roomId: number, session: number, name: string, team: TeamIndex, isHost: boolean) {
-    this.db.prepare(
-      'INSERT INTO members (public_id, room_id, session_id, name, name_key, team, is_host) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    ).run(randomId(), roomId, session, name, textKey(name), team, isHost ? 1 : 0)
-  }
-
-  join(session: number, code: string, raw: unknown): void {
+  async join(session: number, code: string, raw: unknown): Promise<void> {
     const name = parseName(asBody(raw).name)
-    transaction(this.db, () => {
-      const room = this.room(code)
+    await this.change(code, async (q, room) => {
       // Repetir a entrada (rede instável, toque duplo) mantém a inscrição existente.
-      const members = this.members(room.id)
+      const members = await this.members(q, room.id)
       if (members.some((m) => m.session_id === session)) return
       if (room.phase !== 'open') throw new ApiError(409, 'room_closed', 'A coleta desta sala já terminou.')
       if (room.host_session === session) throw new ApiError(409, 'is_host', 'Você está organizando esta sala.')
@@ -191,18 +201,19 @@ export class Rooms {
         throw new ApiError(409, 'name_taken', 'Já tem alguém com esse nome.', { suggestion: suggestName(name, taken) })
       }
       const count = (t: TeamIndex) => members.filter((m) => m.team === t).length
-      this.insertMember(room.id, session, name, count(1) < count(0) ? 1 : 0, false)
-      this.touch(room)
+      await this.insertMember(q, room.id, session, name, count(1) < count(0) ? 1 : 0, false)
     })
   }
 
-  view(session: number, code: string, inviteOrigin: string | null): RoomView {
-    const room = this.room(code)
+  async view(session: number, code: string, inviteOrigin: string | null): Promise<RoomView> {
+    const room = await this.room(this.db, code)
     const isHost = room.host_session === session
-    const rows = this.members(room.id)
+    const rows = await this.members(this.db, room.id)
     const me = rows.find((m) => m.session_id === session)
-    if (!isHost && !me) throw new ApiError(403, 'not_member', 'Entre na sala para continuar.', { phase: room.phase })
-    this.touch(room, false)
+    if (!isHost && !me) throw notMember(room)
+    if (this.now() - room.last_activity > TOUCH_EVERY_MS) {
+      await this.db.query('UPDATE rooms SET last_activity = $1 WHERE id = $2', [this.now(), room.id])
+    }
     return {
       ...(JSON.parse(room.settings) as RoomSettings),
       code: room.code,
@@ -216,85 +227,75 @@ export class Rooms {
     }
   }
 
-  updateSettings(session: number, code: string, raw: unknown): void {
+  async updateSettings(session: number, code: string, raw: unknown): Promise<void> {
     const settings = parseSettings(asBody(raw))
-    transaction(this.db, () => {
-      const room = this.openHostRoom(session, code)
-      this.db.prepare('UPDATE rooms SET settings = ? WHERE id = ?').run(JSON.stringify(settings), room.id)
-      this.touch(room)
-    })
+    await this.hostChange(session, code, (q, room) =>
+      q.query('UPDATE rooms SET settings = $1 WHERE id = $2', [JSON.stringify(settings), room.id]))
   }
 
-  shuffleTeams(session: number, code: string): void {
-    transaction(this.db, () => {
-      const room = this.openHostRoom(session, code)
+  async shuffleTeams(session: number, code: string): Promise<void> {
+    await this.hostChange(session, code, async (q, room) => {
       const first = randomInt(2)
-      const set = this.db.prepare('UPDATE members SET team = ? WHERE id = ?')
-      shuffle(this.members(room.id), cryptoRng).forEach((m, i) => set.run((i + first) % 2, m.id))
-      this.touch(room)
+      for (const [i, m] of shuffle(await this.members(q, room.id), cryptoRng).entries()) {
+        await q.query('UPDATE members SET team = $1 WHERE id = $2', [(i + first) % 2, m.id])
+      }
     })
   }
 
-  moveMember(session: number, code: string, memberId: string, raw: unknown): void {
+  async moveMember(session: number, code: string, memberId: string, raw: unknown): Promise<void> {
     const { team } = asBody(raw)
     if (team !== 0 && team !== 1) throw invalid('Time inválido.')
-    transaction(this.db, () => {
-      const room = this.openHostRoom(session, code)
-      this.db.prepare('UPDATE members SET team = ? WHERE room_id = ? AND public_id = ?').run(team, room.id, memberId)
-      this.touch(room)
-    })
+    await this.hostChange(session, code, (q, room) =>
+      q.query('UPDATE members SET team = $1 WHERE room_id = $2 AND public_id = $3', [team, room.id, memberId]))
   }
 
-  removeMember(session: number, code: string, memberId: string): void {
-    transaction(this.db, () => {
-      const room = this.openHostRoom(session, code)
-      this.db.prepare('DELETE FROM members WHERE room_id = ? AND public_id = ?').run(room.id, memberId)
-      this.touch(room)
-    })
+  async removeMember(session: number, code: string, memberId: string): Promise<void> {
+    await this.hostChange(session, code, (q, room) =>
+      q.query('DELETE FROM members WHERE room_id = $1 AND public_id = $2', [room.id, memberId]))
   }
 
   // ---------- palavras ----------
 
-  myWords(session: number, code: string): string[] {
-    const room = this.room(code)
-    const me = this.me(session, room)
+  async myWords(session: number, code: string): Promise<string[]> {
+    const room = await this.room(this.db, code)
+    const me = await this.me(this.db, session, room)
     if (room.phase !== 'open') throw closed()
-    return this.db.prepare('SELECT text FROM words WHERE member_id = ? ORDER BY position').all(me.id).map((r) => r.text as string)
+    const rows = await this.db.query<{ text: string }>('SELECT text FROM words WHERE member_id = $1 ORDER BY position', [me.id])
+    return rows.map((r) => r.text)
   }
 
-  saveWords(session: number, code: string, raw: unknown): void {
+  async saveWords(session: number, code: string, raw: unknown): Promise<void> {
     const { words } = asBody(raw)
     if (!Array.isArray(words) || !words.every((w) => typeof w === 'string')) throw invalid('Lista inválida.')
-    transaction(this.db, () => {
-      const room = this.room(code)
-      const me = this.me(session, room)
+    await this.change(code, async (q, room) => {
+      const me = await this.me(q, session, room)
       if (room.phase !== 'open') throw closed()
       if (words.length !== room.words_per_person) throw invalid(`Envie ${room.words_per_person} palavras.`)
       const problems = checkWords(words)
       if (problems.some(Boolean)) throw invalid('Revise as palavras marcadas.', { problems })
-      this.db.prepare('DELETE FROM words WHERE member_id = ?').run(me.id)
-      const insert = this.db.prepare('INSERT INTO words (member_id, position, text) VALUES (?, ?, ?)')
-      words.forEach((w, i) => insert.run(me.id, i, cleanText(w)))
-      this.db.prepare('UPDATE members SET ready = 1 WHERE id = ?').run(me.id)
-      this.touch(room)
+      await q.query('DELETE FROM words WHERE member_id = $1', [me.id])
+      for (const [i, w] of words.entries()) {
+        await q.query('INSERT INTO words (member_id, position, text) VALUES ($1, $2, $3)', [me.id, i, cleanText(w)])
+      }
+      await q.query('UPDATE members SET ready = TRUE WHERE id = $1', [me.id])
     })
   }
 
   // ---------- fechamento ----------
 
   /** Idempotente: repetir devolve o mesmo pacote. */
-  close(session: number, code: string): GamePackage {
-    return transaction(this.db, () => {
-      const room = this.hostRoom(session, code)
+  close(session: number, code: string): Promise<GamePackage> {
+    return this.change(code, async (q, room) => {
+      this.assertHost(session, room)
       if (room.package) return JSON.parse(room.package) as GamePackage
       const settings = JSON.parse(room.settings) as RoomSettings
-      const members = this.members(room.id)
+      const members = await this.members(q, room.id)
       const missing = closeBlockers(members.map(toView), settings.teamNames)
       if (missing.length) throw new ApiError(409, 'not_ready', missing.join('. '), { missing })
 
-      const words = this.db.prepare(
-        'SELECT w.text FROM words w JOIN members m ON m.id = w.member_id WHERE m.room_id = ?',
-      ).all(room.id)
+      const words = await q.query<{ text: string }>(
+        'SELECT w.text FROM words w JOIN members m ON m.id = w.member_id WHERE m.room_id = $1', [room.id],
+      )
       const team = (t: TeamIndex) => ({
         name: settings.teamNames[t],
         players: members.filter((m) => m.team === t).map((m) => ({ id: m.public_id, name: m.name })),
@@ -310,48 +311,57 @@ export class Rooms {
         teams,
         startingTeam: randomInt(2) as TeamIndex,
         queues: [queue(0), queue(1)],
-        cards: shuffle(words, cryptoRng).map((w) => ({ id: randomId(6), text: w.text as string })),
+        cards: shuffle(words, cryptoRng).map((w) => ({ id: randomId(6), text: w.text })),
       }
-      this.db.prepare("UPDATE rooms SET phase = 'closed', package = ? WHERE id = ?").run(JSON.stringify(pkg), room.id)
+      await q.query("UPDATE rooms SET phase = 'closed', package = $1 WHERE id = $2", [JSON.stringify(pkg), room.id])
       // O pacote basta daqui em diante; a relação palavra e autor deixa de existir.
-      this.db.prepare('DELETE FROM words WHERE member_id IN (SELECT id FROM members WHERE room_id = ?)').run(room.id)
-      this.touch(room)
+      await q.query('DELETE FROM words WHERE member_id IN (SELECT id FROM members WHERE room_id = $1)', [room.id])
       return pkg
     })
   }
 
-  package(session: number, code: string): GamePackage {
-    const room = this.hostRoom(session, code)
+  async package(session: number, code: string): Promise<GamePackage> {
+    const room = await this.room(this.db, code)
+    this.assertHost(session, room)
     if (!room.package) throw new ApiError(409, 'not_closed', 'A sala ainda está aberta.')
     return JSON.parse(room.package) as GamePackage
   }
 
-  end(session: number, code: string): void {
-    transaction(this.db, () => this.wipe(this.hostRoom(session, code).id, 'ended'))
+  async end(session: number, code: string): Promise<void> {
+    await this.change(code, async (q, room) => {
+      this.assertHost(session, room)
+      await this.wipe(q, room.id, 'ended')
+    })
   }
 
-  private wipe(roomId: number, phase: 'ended' | 'expired') {
-    this.db.prepare('DELETE FROM members WHERE room_id = ?').run(roomId)
-    this.db.prepare(
-      `UPDATE rooms SET phase = ?, host_session = NULL, request_id = NULL, host_name = '', settings = '{}',
-       package = NULL, last_activity = ? WHERE id = ?`,
-    ).run(phase, this.now(), roomId)
+  private async wipe(q: Queries, roomId: number, phase: 'ended' | 'expired') {
+    await q.query('DELETE FROM members WHERE room_id = $1', [roomId])
+    await q.query(
+      `UPDATE rooms SET phase = $1, host_session = NULL, request_id = NULL, host_name = '', settings = '{}',
+       package = NULL, last_activity = $2 WHERE id = $3`,
+      [phase, this.now(), roomId],
+    )
   }
 
   /** Apaga dados de salas inativas e, depois, códigos e sessões antigos. */
-  cleanup(): void {
+  async cleanup(): Promise<void> {
     const now = this.now()
-    transaction(this.db, () => {
-      const stale = this.db.prepare("SELECT id FROM rooms WHERE phase IN ('open','closed') AND last_activity < ?").all(now - ROOM_TTL_MS)
-      for (const r of stale) this.wipe(r.id as number, 'expired')
-      this.db.prepare("DELETE FROM rooms WHERE phase IN ('ended','expired') AND last_activity < ?").run(now - TOMBSTONE_MS)
-      this.db.prepare('DELETE FROM sessions WHERE last_seen < ?').run(now - SESSION_MS)
+    await this.db.transaction(async (q) => {
+      // Duas limpezas ao mesmo tempo dividem as salas em vez de esperar uma pela outra.
+      const stale = await q.query<{ id: number }>(
+        "SELECT id FROM rooms WHERE phase IN ('open','closed') AND last_activity < $1 ORDER BY id FOR UPDATE SKIP LOCKED",
+        [now - ROOM_TTL_MS],
+      )
+      for (const r of stale) await this.wipe(q, r.id, 'expired')
     })
+    await this.db.query("DELETE FROM rooms WHERE phase IN ('ended','expired') AND last_activity < $1", [now - TOMBSTONE_MS])
+    await this.db.query('DELETE FROM sessions WHERE last_seen < $1', [now - SESSION_MS])
+    await this.db.query('DELETE FROM rate_limits WHERE reset_at < $1', [now])
   }
 }
 
 const toView = (m: MemberRow): MemberView => ({
-  id: m.public_id, name: m.name, team: m.team, ready: m.ready === 1, isHost: m.is_host === 1,
+  id: m.public_id, name: m.name, team: m.team, ready: m.ready, isHost: m.is_host,
 })
 
 function suggestName(name: string, taken: Set<string>): string {

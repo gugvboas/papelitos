@@ -1,31 +1,28 @@
 import type { FastifyInstance } from 'fastify'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../server/app.ts'
-import { openDb } from '../../server/db.ts'
-import { inviteOrigin } from '../../server/env.ts'
+import { openEmbedded, openPostgres, type Db } from '../../server/db.ts'
+import { inviteOrigin, readEnv } from '../../server/env.ts'
 import { uniformRules } from '../../shared/rules.ts'
 import type { GamePackage, RoomView } from '../../shared/types.ts'
 import { FREE, NONE } from './helpers.ts'
 
+// Banco embutido por padrão. Com TEST_DATABASE_URL, roda contra um Postgres com conexões simultâneas.
+const url = process.env.TEST_DATABASE_URL
+let db: Db
 let app: FastifyInstance
 let now = 0
-let dir: string
-const start = () => buildApp({
-  db: openDb(join(dir, 'teste.db')), env: { publicOrigin: 'https://pista.exemplo.com', trustProxy: false }, now: () => now,
-})
+const start = () => buildApp({ db, env: { publicOrigin: 'https://papelitos.exemplo.com', trustProxy: false }, now: () => now })
+const countRows = async (table: string) => (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table}`))[0]!.n
 
+beforeAll(async () => { db = url ? await openPostgres(url) : await openEmbedded() })
+afterAll(() => db.close())
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'papelitos-'))
   now = 1_800_000_000_000
+  await db.query('TRUNCATE sessions, rooms, members, words, rate_limits CASCADE')
   app = await start()
 })
-afterEach(async () => {
-  await app.close()
-  rmSync(dir, { recursive: true })
-})
+afterEach(() => app.close())
 
 class Client {
   cookie = ''
@@ -156,6 +153,37 @@ describe('coleta', () => {
   })
 })
 
+describe('requisições simultâneas', () => {
+  it('criar, entrar e fechar em paralelo não duplicam nada', async () => {
+    const host = await new Client().open()
+    const created = await Promise.all(Array.from({ length: 6 }, () => host.req('POST', '/rooms', createInput)))
+    expect(new Set(created.map((r) => r.body.code)).size).toBe(1)
+    const roomUrl = `/rooms/${created[0]!.body.code}`
+
+    const people = await Promise.all(Array.from({ length: 7 }, () => new Client().open()))
+    const joins = await Promise.all(people.map((p) => p.req('POST', `${roomUrl}/join`, { name: 'Ju' })))
+    expect(joins.map((r) => r.status).sort()).toEqual([204, ...Array(6).fill(409)])
+    await Promise.all(people.map((p, i) => p.req('POST', `${roomUrl}/join`, { name: `p${i}` })))
+    const { members } = (await host.req('GET', roomUrl)).body as RoomView
+    expect(members).toHaveLength(8)
+    expect(members.filter((m) => m.team === 0)).toHaveLength(4)
+
+    await Promise.all([host, ...people].map((p, i) => submit(p, roomUrl, `n${i}`)))
+    // Edições disputam com o fechamento: ou entram inteiras no pacote, ou são recusadas.
+    const [edits, closes] = await Promise.all([
+      Promise.all(people.map((p, i) => submit(p, roomUrl, `editado${i}`))),
+      Promise.all([1, 2, 3].map(() => host.req('POST', `${roomUrl}/close`))),
+    ])
+    const pkg = closes[0]!.body as GamePackage
+    for (const c of closes) expect(c.body).toEqual(pkg)
+    expect(pkg.cards).toHaveLength(24)
+    edits.forEach((e, i) => {
+      const inside = pkg.cards.filter((c) => c.text.startsWith(`segredo-editado${i}-`)).length
+      expect(inside).toBe(e.status === 204 ? 3 : 0)
+    })
+  })
+})
+
 describe('permissões', () => {
   it('convidado não recebe palavras alheias nem poderes de anfitrião', async () => {
     const { host, url, guests } = await fullRoom()
@@ -187,7 +215,7 @@ describe('permissões', () => {
     const { host, url } = await room()
     for (const flag of ['HttpOnly', 'Secure', 'SameSite=Lax']) expect(host.setCookie).toContain(flag)
     expect((await host.req('POST', `${url}/end`, undefined, { origin: 'https://mal.exemplo' })).status).toBe(403)
-    expect((await host.req('POST', `${url}/end`, undefined, { origin: 'https://pista.exemplo.com' })).status).toBe(204)
+    expect((await host.req('POST', `${url}/end`, undefined, { origin: 'https://papelitos.exemplo.com' })).status).toBe(204)
   })
 
   it('rejeita regras inválidas e corpo grande', async () => {
@@ -202,6 +230,13 @@ describe('permissões', () => {
     let last = 0
     for (let i = 0; i < 41; i++) last = (await c.req('GET', '/rooms/ZZZZZ9')).status
     expect(last).toBe(429)
+    // Bloqueado, também não descobre se um código existe; quem já é da sala continua normal.
+    const { host, url: real } = await room()
+    expect((await c.req('GET', real)).status).toBe(429)
+    expect((await c.req('POST', `${real}/join`, { name: 'x' })).status).toBe(429)
+    expect((await host.req('GET', real)).status).toBe(200)
+    now += 61_000
+    expect((await c.req('POST', `${real}/join`, { name: 'x' })).status).toBe(204)
   })
 })
 
@@ -210,25 +245,27 @@ describe('fim da sala', () => {
     const { host, url, guests } = await fullRoom()
     await host.req('POST', `${url}/end`)
     expect((await guests[0]!.req('GET', url)).body.code).toBe('room_ended')
-    const db = openDb(join(dir, 'teste.db'))
-    for (const t of ['members', 'words']) expect(db.prepare(`SELECT count(*) n FROM ${t}`).get()!.n).toBe(0)
-    db.close()
+    for (const t of ['members', 'words']) expect(await countRows(t)).toBe(0)
   })
 
   it('expira após 24 horas sem uso', async () => {
     const { host, url } = await fullRoom()
     now += 24 * 60 * 60 * 1000 + 1
     expect((await host.req('GET', url)).body.code).toBe('room_expired')
-    await app.close()
-    app = await start()
-    const db = openDb(join(dir, 'teste.db'))
-    expect(db.prepare('SELECT count(*) n FROM words').get()!.n).toBe(0)
-    db.close()
+    expect(await countRows('words')).toBe(12)
+    expect((await host.req('GET', '/cleanup')).status).toBe(204)
+    expect(await countRows('words')).toBe(0)
   })
 })
 
 it('convite nunca aponta para loopback', () => {
-  expect(inviteOrigin('https://pista.exemplo.com', 'http', 'localhost:3000')).toBe('https://pista.exemplo.com')
+  expect(inviteOrigin('https://papelitos.exemplo.com', 'http', 'localhost:3000')).toBe('https://papelitos.exemplo.com')
   expect(inviteOrigin(null, 'http', '192.168.0.9:3000')).toBe('http://192.168.0.9:3000')
   expect(inviteOrigin(null, 'http', 'localhost:3000') ?? '').not.toMatch(/localhost|127\./)
+})
+
+it('na Vercel, o convite usa o domínio de produção', () => {
+  const vercel = { VERCEL_PROJECT_PRODUCTION_URL: 'papelitos.vercel.app' }
+  expect(readEnv({ ...vercel, VERCEL_ENV: 'production' }).publicOrigin).toBe('https://papelitos.vercel.app')
+  expect(readEnv({ ...vercel, VERCEL_ENV: 'preview' }).publicOrigin).toBeNull()
 })

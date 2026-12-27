@@ -8,9 +8,9 @@ export default defineConfig({
   reporter: 'list',
   use: { baseURL: `http://localhost:${PORT}`, viewport: { width: 390, height: 844 }, locale: 'pt-BR', trace: 'off', actionTimeout: 8000 },
   webServer: {
-    command: 'node server/index.ts',
+    command: process.env.E2E_SERVER ?? 'node server/index.ts',
     url: `http://localhost:${PORT}/api/health`,
-    env: { PORT: String(PORT), DATABASE_PATH: ':memory:', NODE_ENV: 'test' },
+    env: { PORT: String(PORT), DATA_DIR: 'memory', NODE_ENV: 'test' },
     reuseExistingServer: false,
   },
 })
