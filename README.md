@@ -62,15 +62,14 @@ Qualquer máquina com Node e Postgres serve: `npm ci && npm run build`, depois `
 - Depois do fechamento, o celular principal contém todas as respostas. As telas evitam revelação acidental, mas quem tiver acesso técnico ao armazenamento do aparelho consegue lê-las.
 - A partida não pode ser retomada em outro telefone.
 - O cronômetro usa o relógio do aparelho para sobreviver a recargas. Mudar a hora do celular no meio do turno altera o tempo.
-- Durante o turno, a palavra só aparece enquanto alguém segura a carta. Solta, ela sai da página.
 - Quem usa um celular emprestado envia nome e palavras de uma vez. O servidor nunca devolve essas palavras ao aparelho; para corrigir, remova a pessoa e adicione de novo.
 - O servidor não registra nomes nem palavras. Encerrar a sala apaga os dados na hora. Salas sem uso por 24 horas deixam de abrir e são apagadas na limpeza diária ou quando alguém cria outra sala. O provedor do banco pode manter um histórico curto para recuperação.
 - O navegador pode descartar dados locais se o aparelho ficar sem espaço ou em aba anônima.
 
 ## O que foi verificado
 
-**Em navegador (Chromium automatizado):** 58 testes de unidade e API e 12 de ponta a ponta. Os de ponta a ponta rodaram com a mesma função empacotada para a Vercel, em um emulador local simples, e Postgres 16. Incluem quatro navegadores isolados, leitura do QR Code, convidados desconectados, quatro rodadas com 48 acertos sem rede, recarga offline no meio do turno, perda de resposta ao fechar, abas duplicadas e layout em 320 × 568, 390 × 844 e texto a 150%.
+**Em navegador (Chromium automatizado):** 58 testes de unidade e API e 11 de ponta a ponta. Os de ponta a ponta rodaram com a mesma função empacotada para a Vercel, em um emulador local simples, e Postgres 16. Incluem quatro navegadores isolados, leitura do QR Code, convidados desconectados, quatro rodadas com 48 acertos sem rede, recarga offline no meio do turno, perda de resposta ao fechar, abas duplicadas e layout em 320 × 568, 390 × 844 e texto a 150%.
 
-**No site publicado:** partida completa, queda de rede ao fechar e organizador que não joga, antes das funções de celular emprestado e de segurar a carta.
+**No site publicado:** partida completa, queda de rede ao fechar, organizador que não joga e entrada por celular emprestado.
 
 **Ainda não verificado:** celulares físicos, Safari/iOS, Firefox, vibração e tela sempre acesa em aparelho real.
