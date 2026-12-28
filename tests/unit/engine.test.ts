@@ -41,7 +41,8 @@ describe('partida completa', () => {
           else if (r < 0.65) d.skip()
           else if (r < 0.72) d.undo()
           else if (r < 0.78) d.do({ type: 'PAUSE' })
-          else if (r < 0.84) d.do({ type: 'CONCEAL' })
+          else if (r < 0.80) d.do({ type: 'CONCEAL' })
+          else if (r < 0.84) d.do({ type: 'COVER' })
           else d.wait(rng() * 30_000).raw({ type: 'TICK' })
         } else if (d.s.phase === 'paused') d.do({ type: r < 0.6 ? 'RESUME' : 'PASS' })
         else if (d.s.phase === 'countdown') d.countdown()
@@ -338,5 +339,45 @@ describe('textos repetidos', () => {
     d.skip()
     expect(d.s.pending[0]).toBe('c2')
     checkInvariants(d.s)
+  })
+})
+
+describe('esconder a palavra', () => {
+  it('escondida depois de vista aceita acerto; a próxima chega escondida e travada', () => {
+    const d = new Driver().begin().do({ type: 'COVER' })
+    const [first, second] = d.s.pending
+    d.hit()
+    expect(d.s.hits.map((h) => h.cardId)).toEqual([first])
+    expect(d.s).toMatchObject({ concealed: true, cover: 'new' })
+    expect(d.s.pending[0]).toBe(second)
+    d.hit()
+    expect(d.rejected).toBe('concealed')
+    d.skip()
+    expect(d.rejected).toBe('concealed')
+    expect(d.s.hits).toHaveLength(1)
+    d.do({ type: 'REVEAL' }).hit()
+    expect(d.s.hits).toHaveLength(2)
+    // Vista no momento do acerto: a seguinte volta a aparecer direto.
+    expect(d.s).toMatchObject({ concealed: false, cover: null })
+  })
+
+  it('pular escondida também traz a próxima travada, e desfazer não expõe a que volta', () => {
+    const d = new Driver().begin().do({ type: 'COVER' })
+    const first = d.s.pending[0]
+    d.skip()
+    expect(d.s).toMatchObject({ concealed: true, cover: 'new' })
+    d.undo()
+    expect(d.s.pending[0]).toBe(first)
+    expect(d.s).toMatchObject({ concealed: true, cover: null, skips: [] })
+  })
+
+  it('pausa mantém escondida; turno novo e fim de rodada começam visíveis', () => {
+    const d = new Driver().begin().do({ type: 'COVER' }).do({ type: 'PAUSE' }).do({ type: 'RESUME' }).countdown()
+    expect(d.s).toMatchObject({ phase: 'turn', concealed: true })
+    d.otherTurn()
+    expect(d.s).toMatchObject({ phase: 'turn', concealed: false, cover: null })
+    while (d.s.pending.length > 1) d.hit()
+    d.do({ type: 'COVER' }).hit()
+    expect(d.s).toMatchObject({ phase: 'roundSummary', concealed: false, cover: null })
   })
 })

@@ -46,6 +46,12 @@ export interface GameState {
   countdownEndsAt: number | null
   /** Carta escondida com o prazo correndo (aba trocada, tela bloqueada, recarga). */
   concealed: boolean
+  /**
+   * Palavra escondida por quem joga. `seen`: já foi vista, então o acerto continua liberado.
+   * `new`: chegou escondida porque a anterior estava; junto com `concealed`, trava o acerto até ser vista.
+   * Ausente em partidas salvas por versões antigas.
+   */
+  cover?: 'seen' | 'new' | null
   turnEnd: TurnEnd | null
   /** Toques antes deste instante são tratados como toque duplo. */
   guardUntil: number
@@ -64,6 +70,7 @@ export type Action =
   | { type: 'PASS' }
   | { type: 'CONCEAL' }
   | { type: 'REVEAL' }
+  | { type: 'COVER' }
   | { type: 'CONTINUE' }
   | { type: 'RELOAD' }
   | { type: 'REMATCH' }
@@ -174,7 +181,7 @@ function baseGame(pkg: GamePackage, matchId: string, start: TeamIndex, queues: [
   return {
     version: 1, matchId, pkg, phase: 'preview', round: 0, turnId: 1, activeTeam: start,
     queues, queueIndex: [0, 0], pending, hits: [], skips: [], lastEvent: null,
-    deadline: null, remainingMs: null, countdownEndsAt: null, concealed: false, turnEnd: null, guardUntil: 0,
+    deadline: null, remainingMs: null, countdownEndsAt: null, concealed: false, cover: null, turnEnd: null, guardUntil: 0,
   }
 }
 
@@ -199,7 +206,7 @@ function endTurn(s: GameState, now: number, reason: TurnEnd): GameState {
   const [open, ...rest] = s.pending
   return {
     ...s, phase: 'turnSummary', turnEnd: reason, pending: open ? avoidRepeat(s, [...rest, open], open) : rest,
-    deadline: null, remainingMs: null, countdownEndsAt: null, concealed: false, guardUntil: guard(now),
+    deadline: null, remainingMs: null, countdownEndsAt: null, concealed: false, cover: null, guardUntil: guard(now),
   }
 }
 
@@ -208,7 +215,7 @@ function nextTurn(s: GameState, now: number): GameState {
   queueIndex[s.activeTeam] = (queueIndex[s.activeTeam] + 1) % s.queues[s.activeTeam].length
   return {
     ...s, phase: 'handoff', turnId: s.turnId + 1, activeTeam: otherTeam(s.activeTeam), queueIndex,
-    lastEvent: null, deadline: null, remainingMs: null, countdownEndsAt: null, concealed: false,
+    lastEvent: null, deadline: null, remainingMs: null, countdownEndsAt: null, concealed: false, cover: null,
     turnEnd: null, guardUntil: guard(now),
   }
 }
@@ -221,13 +228,14 @@ function undo(s: GameState, now: number): Result {
     hits: last.kind === 'hit' ? s.hits.slice(0, -1) : s.hits,
     skips: last.kind === 'skip' ? s.skips.slice(0, -1) : s.skips,
   }
-  if (s.phase === 'turn') return { state: { ...base, pending: last.prevPending } }
+  // Com o celular largado, desfazer também não expõe a carta que volta.
+  if (s.phase === 'turn') return { state: { ...base, pending: last.prevPending, concealed: s.concealed || !!s.cover, cover: null } }
   if (s.phase === 'turnSummary') {
     // A vez já acabou: o papelito só volta a ficar pendente.
     return { state: { ...base, pending: last.kind === 'hit' ? [...s.pending, last.cardId] : s.pending } }
   }
   // Resumo da rodada: o prazo original continua valendo, sem devolver tempo.
-  const reopened: GameState = { ...base, pending: last.prevPending, phase: 'turn', concealed: true }
+  const reopened: GameState = { ...base, pending: last.prevPending, phase: 'turn', concealed: true, cover: null }
   return { state: now >= s.deadline! ? endTurn(reopened, now, 'timeout') : reopened }
 }
 
@@ -236,7 +244,8 @@ function play(s: GameState, a: Extract<Action, { type: 'HIT' | 'SKIP' }>, now: n
   if (s.concealed) return { state: s, rejected: 'concealed' }
   const [cardId, ...rest] = s.pending as [string, ...string[]]
   const event: HitEvent = { cardId, team: s.activeTeam, round: s.round, turn: s.turnId }
-  const common = { guardUntil: guard(now) }
+  // Se a palavra estava escondida, a próxima também chega escondida.
+  const common = { guardUntil: guard(now), concealed: !!s.cover, cover: s.cover ? 'new' as const : null }
 
   if (a.type === 'SKIP') {
     const blocked = skipBlock(s)
@@ -255,7 +264,7 @@ function play(s: GameState, a: Extract<Action, { type: 'HIT' | 'SKIP' }>, now: n
     lastEvent: { kind: 'hit', cardId, prevPending: s.pending },
   }
   // O prazo fica guardado para o caso de o último acerto ser desfeito.
-  return { state: rest.length ? state : { ...state, phase: 'roundSummary' } }
+  return { state: rest.length ? state : { ...state, phase: 'roundSummary', concealed: false, cover: null } }
 }
 
 const isTap = (a: Action) => !['TICK', 'CONCEAL', 'RELOAD', 'PAUSE', 'UNDO'].includes(a.type)
@@ -290,7 +299,8 @@ export function reduce(s: GameState, a: Action, ctx: Ctx): Result {
       return {
         state: {
           ...s, phase: 'turn', deadline: now + duration, remainingMs: null, countdownEndsAt: null,
-          concealed: false, guardUntil: guard(now),
+          // Quem pausou com a palavra escondida volta com ela escondida.
+          concealed: !!s.cover, cover: s.cover === 'new' ? 'new' : null, guardUntil: guard(now),
         },
       }
     }
@@ -315,7 +325,7 @@ export function reduce(s: GameState, a: Action, ctx: Ctx): Result {
       return at('paused') ? { state: endTurn(s, now, 'passed') } : reject('phase')
 
     case 'CONCEAL':
-      if (at('turn')) return { state: s.concealed ? s : { ...s, concealed: true } }
+      if (at('turn')) return { state: s.concealed ? s : { ...s, concealed: true, cover: null } }
       // Preparação interrompida volta para antes dela, sem revelar carta.
       if (at('countdown')) {
         return { state: { ...s, phase: s.remainingMs === null ? 'handoff' : 'paused', countdownEndsAt: null } }
@@ -323,8 +333,13 @@ export function reduce(s: GameState, a: Action, ctx: Ctx): Result {
       return { state: s }
 
     case 'REVEAL':
-      return at('turn') && s.concealed
-        ? { state: { ...s, concealed: false, guardUntil: guard(now) } }
+      return at('turn') && (s.concealed || s.cover)
+        ? { state: { ...s, concealed: false, cover: null, guardUntil: guard(now) } }
+        : reject('phase')
+
+    case 'COVER':
+      return at('turn') && !s.concealed && !s.cover
+        ? { state: { ...s, cover: 'seen', guardUntil: guard(now) } }
         : reject('phase')
 
     case 'RELOAD':

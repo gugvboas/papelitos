@@ -5,7 +5,7 @@ const MIN_REM = 1.15
 
 /** Maior corpo que cabe na caixa. Palavras longas só quebram no meio quando nem o menor corpo resolve. */
 export function FitText({ text }: { text: string }) {
-  const ref = useRef<HTMLParagraphElement>(null)
+  const ref = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
     const el = ref.current!
     const box = el.parentElement!
@@ -28,5 +28,5 @@ export function FitText({ text }: { text: string }) {
     void document.fonts.ready.then(fit)
     return () => observer.disconnect()
   }, [text])
-  return <p ref={ref} className="card-word">{text}</p>
+  return <span ref={ref} className="card-word">{text}</span>
 }
