@@ -7,7 +7,7 @@ export function HowToPlay() {
       <ol className="steps">
         <li>Formem dois times, com pelo menos {MIN_PER_TEAM} pessoas em cada um.</li>
         <li>Cada pessoa escreve seus papelitos em segredo, no próprio celular ou em um emprestado.</li>
-        <li>Na sua vez, pegue o celular, veja a palavra sem mostrar a ninguém e faça seu time adivinhar o máximo que der antes de o tempo acabar. Se for largar o celular, toque na carta para esconder a palavra.</li>
+        <li>Na sua vez, pegue o celular, veja a palavra sem mostrar a ninguém e faça seu time adivinhar o máximo que der antes de o tempo acabar. Se for largar o celular, toque na carta para esconder a palavra; na mímica, ela se esconde sozinha.</li>
         <li>Cada acerto vale 1 ponto. Os times se revezam até acabarem os papelitos.</li>
         <li>Depois, as mesmas palavras voltam na rodada seguinte, com outra regra. Quem somar mais pontos nas quatro vence.</li>
       </ol>
