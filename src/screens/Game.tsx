@@ -6,9 +6,9 @@ import {
 } from '../../shared/engine.ts'
 import { describeRule } from '../../shared/rules.ts'
 import type { TeamIndex } from '../../shared/types.ts'
-import { FitText } from '../components/FitText.tsx'
 import { RulesSummary } from '../components/RulesEditor.tsx'
 import { Brand, Confirm, Dialog, Notice, Page } from '../components/ui.tsx'
+import { WordCard } from '../components/WordCard.tsx'
 import { api } from '../lib/api.ts'
 import { deleteGame } from '../lib/gameStore.ts'
 import { waitOfflineReady } from '../lib/offline.ts'
@@ -169,7 +169,7 @@ function Ready({ s, dispatch }: Props) {
         <p className="rule can"><strong>Pode</strong>{round.can}</p>
         <p className="rule cannot"><strong>Não vale</strong>{round.cannot}</p>
         <p className="rule"><strong>Pulos</strong>{describeRule(currentRule(s))}.</p>
-        <p className="muted">Vire a tela só para você antes de começar.</p>
+        <p className="muted">Vire a tela só para você antes de começar. Para largar o celular, toque na carta e a palavra se esconde.</p>
       </div>
       <button className="btn primary big" onClick={() => dispatch({ type: 'BEGIN' })}>Começar</button>
     </div>
@@ -224,21 +224,16 @@ function Turn({ s, dispatch, now }: Props & { now: number }) {
         {urgent && <strong>Acabando</strong>}
         <div className="bar"><i style={{ transform: `scaleX(${left / (s.pkg.turnSeconds * 1000)})` }} /></div>
       </div>
-      {concealed ? (
-        <div className="card concealed">
-          <p>Carta escondida. O tempo continua correndo.</p>
-          <button className="btn dark" onClick={() => dispatch({ type: 'REVEAL' })}>Revelar novamente</button>
-        </div>
-      ) : (
-        <div key={card.id + s.hits.length + s.skips.length} className="card" data-testid="card"><FitText text={card.text} /></div>
-      )}
+      <WordCard s={s} id={card.id} text={card.text} onToggle={() => dispatch({ type: concealed || s.cover ? 'REVEAL' : 'COVER' })} />
       <p className="hint">{ROUNDS[s.round]!.hint}</p>
       <p className="counts"><span>{s.pending.length} {s.pending.length === 1 ? 'restante' : 'restantes'}</span><span>{signed(tally(s, { turn: turnId }).net)} no turno</span></p>
       <div className="actions">
         <button className="btn skip" disabled={blocked || concealed} onClick={() => dispatch({ type: 'SKIP', turnId, cardId: card.id })}>
           Pular{info && <small>{info}</small>}
         </button>
-        <button className="btn hit" disabled={concealed} onClick={() => dispatch({ type: 'HIT', turnId, cardId: card.id })}>Acertou</button>
+        <button className="btn hit" disabled={concealed} onClick={() => dispatch({ type: 'HIT', turnId, cardId: card.id })}>
+          Acertou{concealed && <small>veja a palavra antes</small>}
+        </button>
         <button className="btn undo" disabled={!s.lastEvent} onClick={() => dispatch({ type: 'UNDO', turnId })}>
           {s.lastEvent ? `Desfazer ${s.lastEvent.kind === 'hit' ? 'acerto' : 'pulo'}` : 'Desfazer'}
         </button>
