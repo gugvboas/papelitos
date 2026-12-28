@@ -69,7 +69,7 @@ Qualquer máquina com Node e Postgres serve: `npm ci && npm run build`, depois `
 
 ## O que foi verificado
 
-**Em navegador (Chromium automatizado):** 61 testes de unidade e API e 13 de ponta a ponta. Os de ponta a ponta rodaram com a mesma função empacotada para a Vercel, em um emulador local simples, e Postgres 16. Incluem quatro navegadores isolados, leitura do QR Code, convidados desconectados, quatro rodadas com 48 acertos sem rede, recarga offline no meio do turno, perda de resposta ao fechar, abas duplicadas e layout em 320 × 568, 390 × 844 e texto a 150%.
+**Em navegador (Chromium automatizado):** 61 testes de unidade e API e 15 de ponta a ponta. Os de ponta a ponta rodaram com a mesma função empacotada para a Vercel, em um emulador local simples, e Postgres 16. Incluem quatro navegadores isolados, leitura do QR Code, convidados desconectados, quatro rodadas com 48 acertos sem rede, recarga offline no meio do turno, perda de resposta ao fechar, abas duplicadas e layout em 320 × 568, 390 × 844 e texto a 150%.
 
 **No site publicado:** partida completa, queda de rede ao fechar, organizador que não joga e entrada por celular emprestado.
 
