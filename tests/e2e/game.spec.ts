@@ -387,3 +387,39 @@ test('na mímica a palavra se esconde sozinha; nas outras rodadas, não', async 
   await expect(button(host, /^Acertou/)).toBeEnabled()
   await expect(host.getByText('11 restantes')).toBeVisible()
 })
+
+test('se o código do app não chega, a página se recupera ou explica, sem ficar em branco', async ({ browser }) => {
+  const open = async (failures: number) => {
+    const p = await (await browser.newContext({ serviceWorkers: 'block' })).newPage()
+    let asked = 0
+    await p.route('**/assets/*.js', (r) => (++asked <= failures ? r.fulfill({ status: 404, body: '' }) : r.continue()))
+    await p.goto('/')
+    return p
+  }
+  const [blip, down] = await Promise.all([open(2), open(4)])
+  await expect(button(blip, 'Criar sala')).toBeVisible({ timeout: 15_000 })
+  await expect(down.getByText('Não consegui abrir o jogo')).toBeVisible({ timeout: 20_000 })
+  await press(down, 'Tentar de novo')
+  await expect(button(down, 'Criar sala')).toBeVisible()
+})
+
+test('página de outra versão não entra no cache offline', async ({ browser }) => {
+  const context = await browser.newContext()
+  let stale = true
+  // A instalação busca '/' pelo service worker; a navegação recebe a página certa.
+  await context.route('**/', async (r) => {
+    if (!r.request().serviceWorker() || !stale) return r.continue()
+    stale = false
+    await r.fulfill({ contentType: 'text/html', body: '<script type="module" src="/assets/index-antigo.js"></script>' })
+  })
+  const p = await context.newPage()
+  await p.goto('/')
+  await expect.poll(() => stale).toBe(false)
+  await p.waitForTimeout(1000)
+  expect(await p.evaluate(() => caches.keys())).toEqual([])
+  await p.reload()
+  await expect.poll(() => p.evaluate(async () => !!(await caches.match('/'))), { timeout: 10_000 }).toBe(true)
+  await p.context().setOffline(true)
+  await p.reload()
+  await expect(button(p, 'Criar sala')).toBeVisible()
+})

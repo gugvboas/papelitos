@@ -6,10 +6,16 @@
     <meta name="theme-color" content="#101a3a" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <script src="/boot.js"></script>
     <title>Papelitos</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div data-boot style="min-height:100vh;display:grid;place-content:center;justify-items:center;gap:1rem;padding:1.5rem;text-align:center;background:#101a3a;color:#f6f3ea;font:1.1rem system-ui,sans-serif">
+        <p role="status">Abrindo o Papelitos…</p>
+        <button hidden style="min-height:48px;padding:0 1.5rem;border:0;border-radius:12px;background:#ffd35c;color:#1b1a2b;font:inherit;font-weight:700">Tentar de novo</button>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
