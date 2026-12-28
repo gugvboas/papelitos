@@ -1,12 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
 import jsQR from 'jsqr'
 import { PNG } from 'pngjs'
-import { beat, beginTurn, button, closeRoom, createRoom, join, newPerson, peek, press, readyRoom, sendWords, wordsFor } from './helpers.ts'
+import { beat, beginTurn, button, closeRoom, createRoom, join, newPerson, press, readyRoom, sendWords, wordsFor } from './helpers.ts'
 
 const score = async (p: Page) => {
   const read = async (t: number) => Number((await p.getByTestId(`score-${t}`).textContent())!.replace('−', '-'))
   return [await read(0), await read(1)] as const
 }
+const cardText = async (p: Page) => (await p.getByTestId('card').textContent())!
 const hit = async (p: Page) => { await press(p, 'Acertou'); await beat(p) }
 
 test('percurso decisivo: quatro celulares na coleta, um só aparelho sem rede até 48 acertos', async ({ browser, page: host }) => {
@@ -62,14 +63,15 @@ test('percurso decisivo: quatro celulares na coleta, um só aparelho sem rede at
     const seen: string[] = []
     await beginTurn(host)
     for (let i = 0; i < 12; i++) {
-      seen.push(await peek(host))
+      seen.push(await cardText(host))
       if (round === 1 && i === 5) {
         // Recarga sem rede no meio do turno: volta escondido e com o mesmo placar.
         await host.reload()
         await expect(host.getByText('Carta escondida')).toBeVisible()
         await expect(host.getByText(seen[5]!)).toHaveCount(0)
         await expect(host.getByText('7 restantes')).toBeVisible()
-        expect(await peek(host)).toBe(seen[5])
+        await press(host, 'Revelar novamente')
+        await expect(host.getByTestId('card')).toHaveText(seen[5]!)
         await beat(host)
       }
       await hit(host)
@@ -119,12 +121,12 @@ test('pulos com cota e custo, toque duplo, desfazer, pausa e fim do tempo', asyn
 
   const skip = button(host, /^Pular/)
   await expect(skip).toContainText('2 restantes no turno · −2\u00a0pt')
-  const first = await peek(host)
+  const first = await cardText(host)
   await skip.dblclick()
   await expect(host.getByText('−2 no turno')).toBeVisible()
   await expect(skip).toContainText('1 restante no turno')
   await press(host, 'Desfazer pulo')
-  expect(await peek(host)).toBe(first)
+  await expect(host.getByTestId('card')).toHaveText(first)
   await expect(host.getByText('0 no turno')).toBeVisible()
   await beat(host)
   await skip.click(); await beat(host)
@@ -134,7 +136,7 @@ test('pulos com cota e custo, toque duplo, desfazer, pausa e fim do tempo', asyn
   await hit(host)
 
   // Voltar do navegador vira pausa e nunca mostra carta.
-  const open = await peek(host)
+  const open = await cardText(host)
   await host.goBack()
   await expect(host.getByRole('heading', { name: 'Pausado' })).toBeVisible()
   await expect(host.getByText(open)).toHaveCount(0)
@@ -143,7 +145,7 @@ test('pulos com cota e custo, toque duplo, desfazer, pausa e fim do tempo', asyn
   await expect(host.locator('.countdown')).toHaveText(saved!)
   await press(host, 'Continuar')
   await expect(host.getByTestId('card')).toBeVisible({ timeout: 6000 })
-  expect(await peek(host)).toBe(open)
+  expect(await cardText(host)).toBe(open)
 
   // Adianta o relógio do aparelho para além do prazo.
   await host.evaluate(() => {
@@ -165,7 +167,7 @@ test('trocar de aba esconde a carta com o prazo correndo', async ({ browser, pag
   await closeRoom(host)
   await press(host, 'Iniciar partida')
   await beginTurn(host)
-  const word = await peek(host)
+  const word = await cardText(host)
   const setHidden = (hidden: boolean) => host.evaluate((h) => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => h })
     document.dispatchEvent(new Event('visibilitychange'))
@@ -178,7 +180,8 @@ test('trocar de aba esconde a carta com o prazo correndo', async ({ browser, pag
   const before = await host.locator('.timer span').textContent()
   await host.waitForTimeout(1500)
   await expect(host.locator('.timer span')).not.toHaveText(before!)
-  expect(await peek(host)).toBe(word)
+  await press(host, 'Revelar novamente')
+  await expect(host.getByTestId('card')).toHaveText(word)
   await expect(button(host, 'Acertou')).toBeEnabled()
 })
 
@@ -307,51 +310,4 @@ test('celular emprestado: anfitrião e convidada inscrevem quem está sem aparel
   await closeRoom(host)
   await expect(host.getByText('Os 12 papelitos estão gravados')).toBeVisible()
   await expect(ju.getByText(/^Leo joga pelo time/)).toBeVisible()
-})
-
-test('a palavra só aparece enquanto se segura a carta, e o outro dedo marca acerto', async ({ browser }) => {
-  const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
-  const host = await context.newPage()
-  await readyRoom(browser, host)
-  await closeRoom(host)
-  await press(host, 'Iniciar partida')
-  await beginTurn(host)
-  const word = host.locator('.card-word')
-  await expect(host.getByText('Segure para ver')).toBeVisible()
-  await expect(host.getByText(/^coisa /)).toHaveCount(0)
-
-  const cdp = await context.newCDPSession(host)
-  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...touchPoints: { x: number; y: number; id: number }[]) =>
-    cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
-  const middle = async (l: ReturnType<Page['locator']>, id: number) => {
-    const b = (await l.boundingBox())!
-    return { x: b.x + b.width / 2, y: b.y + b.height / 2, id }
-  }
-  const thumb = await middle(host.getByTestId('card'), 0)
-  const other = await middle(button(host, 'Acertou'), 1)
-
-  await touch('touchStart', thumb)
-  await expect(word).toBeVisible()
-  const first = await word.textContent()
-  await host.waitForTimeout(900) // toque longo não vira menu nem solta a carta
-  await expect(word).toHaveText(first!)
-
-  // Segundo dedo em Acertou, sem soltar o primeiro: conta uma vez e já mostra a próxima.
-  await touch('touchStart', thumb, other)
-  await touch('touchEnd', other)
-  await expect(host.getByText('11 restantes')).toBeVisible()
-  await expect(word).not.toHaveText(first!)
-
-  // Escorregar para fora e soltar esconde.
-  await touch('touchMove', { ...thumb, y: 40 })
-  await touch('touchEnd', { ...thumb, y: 40 })
-  await expect(word).toHaveCount(0)
-  await expect(host.getByText('11 restantes')).toBeVisible()
-
-  await host.getByTestId('card').focus()
-  await host.keyboard.down('Space')
-  await expect(word).toBeVisible()
-  await host.keyboard.up('Space')
-  await expect(word).toHaveCount(0)
-  await context.close()
 })

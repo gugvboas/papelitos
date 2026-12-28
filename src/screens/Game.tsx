@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ROUNDS, URGENT_SECONDS } from '../../shared/config.ts'
 import {
   activePlayer, currentCard, currentRule, otherTeam, playerAt, skipBlock, skipsLeft, tally, timeLeft, winner,
@@ -6,7 +6,7 @@ import {
 } from '../../shared/engine.ts'
 import { describeRule } from '../../shared/rules.ts'
 import type { TeamIndex } from '../../shared/types.ts'
-import { HoldCard } from '../components/HoldCard.tsx'
+import { FitText } from '../components/FitText.tsx'
 import { RulesSummary } from '../components/RulesEditor.tsx'
 import { Brand, Confirm, Dialog, Notice, Page } from '../components/ui.tsx'
 import { api } from '../lib/api.ts'
@@ -169,7 +169,7 @@ function Ready({ s, dispatch }: Props) {
         <p className="rule can"><strong>Pode</strong>{round.can}</p>
         <p className="rule cannot"><strong>Não vale</strong>{round.cannot}</p>
         <p className="rule"><strong>Pulos</strong>{describeRule(currentRule(s))}.</p>
-        <p className="muted">A palavra só aparece enquanto você segura a carta. Soltou, escondeu.</p>
+        <p className="muted">Vire a tela só para você antes de começar.</p>
       </div>
       <button className="btn primary big" onClick={() => dispatch({ type: 'BEGIN' })}>Começar</button>
     </div>
@@ -206,15 +206,6 @@ function skipLabel(s: GameState): string {
   return parts.join(' · ')
 }
 
-/** Com um dedo segurando a carta, o navegador não gera clique para o segundo: ele conta ao soltar o botão. */
-const tap = (act: () => void) => ({
-  onClick: act,
-  onPointerUp: (e: PointerEvent<HTMLButtonElement>) => {
-    const b = e.currentTarget
-    if (!e.isPrimary && !b.disabled && b.contains(document.elementFromPoint(e.clientX, e.clientY))) act()
-  },
-})
-
 function Turn({ s, dispatch, now }: Props & { now: number }) {
   const card = currentCard(s)!
   const left = timeLeft(s, now)
@@ -233,14 +224,21 @@ function Turn({ s, dispatch, now }: Props & { now: number }) {
         {urgent && <strong>Acabando</strong>}
         <div className="bar"><i style={{ transform: `scaleX(${left / (s.pkg.turnSeconds * 1000)})` }} /></div>
       </div>
-      <HoldCard text={card.text} concealed={concealed} onReveal={() => dispatch({ type: 'REVEAL' })} />
+      {concealed ? (
+        <div className="card concealed">
+          <p>Carta escondida. O tempo continua correndo.</p>
+          <button className="btn dark" onClick={() => dispatch({ type: 'REVEAL' })}>Revelar novamente</button>
+        </div>
+      ) : (
+        <div key={card.id + s.hits.length + s.skips.length} className="card" data-testid="card"><FitText text={card.text} /></div>
+      )}
       <p className="hint">{ROUNDS[s.round]!.hint}</p>
       <p className="counts"><span>{s.pending.length} {s.pending.length === 1 ? 'restante' : 'restantes'}</span><span>{signed(tally(s, { turn: turnId }).net)} no turno</span></p>
       <div className="actions">
-        <button className="btn skip" disabled={blocked || concealed} {...tap(() => dispatch({ type: 'SKIP', turnId, cardId: card.id }))}>
+        <button className="btn skip" disabled={blocked || concealed} onClick={() => dispatch({ type: 'SKIP', turnId, cardId: card.id })}>
           Pular{info && <small>{info}</small>}
         </button>
-        <button className="btn hit" disabled={concealed} {...tap(() => dispatch({ type: 'HIT', turnId, cardId: card.id }))}>Acertou</button>
+        <button className="btn hit" disabled={concealed} onClick={() => dispatch({ type: 'HIT', turnId, cardId: card.id })}>Acertou</button>
         <button className="btn undo" disabled={!s.lastEvent} onClick={() => dispatch({ type: 'UNDO', turnId })}>
           {s.lastEvent ? `Desfazer ${s.lastEvent.kind === 'hit' ? 'acerto' : 'pulo'}` : 'Desfazer'}
         </button>
