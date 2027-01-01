@@ -199,8 +199,6 @@ body:has(.stage.team-bg-1) { background: var(--turq); }
 .card-face strong { font-size: 1.9rem; line-height: 1.15; }
 .card-word { display: block; font-weight: 800; line-height: 1.08; letter-spacing: -0.01em; max-width: 100%; }
 .card-grip { flex: none; width: 100%; padding: 0.5rem; background: #ecdcb8; font-size: 0.95rem; }
-/* A faixa escura encolhe junto com o tempo de leitura. */
-.card-grip.timed { background: linear-gradient(#d9c08a, #d9c08a) left / 100% 100% no-repeat #f3e8cd; animation: reading linear forwards; }
 .card.concealed { background: repeating-linear-gradient(135deg, var(--paper) 0 14px, #f3e4c2 14px 28px); }
 .card.new { background: var(--sun); border-color: #d9a92e; }
 .card.concealed .card-grip, .card.new .card-grip { background: var(--ink); color: var(--paper); font-size: 1.1rem; }
@@ -233,6 +231,5 @@ tbody th { font-weight: 500; }
   .card-face { padding: 0.3rem 0.6rem; }
 }
 @keyframes deal { from { transform: translateY(14px) rotate(-1.5deg); opacity: 0; } }
-@keyframes reading { to { background-size: 0 100%; } }
 @keyframes pop { from { transform: scale(1.35); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

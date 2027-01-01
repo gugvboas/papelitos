@@ -279,7 +279,7 @@ export function reduce(s: GameState, a: Action, ctx: Ctx): Result {
   }
   // O segundo limite evita travar se o relógio do aparelho for atrasado.
   const wait = s.guardUntil - now
-  // Esconder a palavra (sozinha ou com um toque) não pode engolir um acerto marcado logo em seguida.
+  // Esconder a palavra não pode engolir um acerto marcado logo em seguida.
   const justCovered = s.cover === 'seen' && (a.type === 'HIT' || a.type === 'SKIP')
   if (isTap(a) && !justCovered && wait > 0 && wait <= TAP_GUARD_MS) return reject('double_tap')
 

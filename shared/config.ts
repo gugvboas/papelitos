@@ -10,8 +10,6 @@ export interface RoundInfo {
   hint: string
   can: string
   cannot: string
-  /** O celular costuma ser largado: a palavra se esconde sozinha depois de lida. */
-  autoHide?: true
 }
 
 /**
@@ -36,7 +34,6 @@ export const ROUNDS: readonly RoundInfo[] = [
     hint: 'Só gestos. Nenhum som.',
     can: 'Use movimentos do corpo e expressões faciais.',
     cannot: 'Não fale, não emita sons e não simule a palavra com os lábios.',
-    autoHide: true,
   },
   {
     name: 'Som',
@@ -49,7 +46,6 @@ export const ROUNDS: readonly RoundInfo[] = [
     hint: 'Uma pose só. Parado, sem som.',
     can: 'Faça uma única pose, com expressão facial, e fique parado como uma estátua.',
     cannot: 'Não se mexa, não troque de pose, não fale e não emita sons.',
-    autoHide: true,
   },
 ]
 export const ROUND_COUNT = ROUNDS.length
@@ -80,6 +76,4 @@ export const ROOM_TTL_MS = 24 * 60 * 60 * 1000
 export const COUNTDOWN_MS = 3000
 /** Janela em que um segundo toque é tratado como toque duplo e ignorado. */
 export const TAP_GUARD_MS = 400
-/** Tempo de leitura antes de a palavra se esconder sozinha. */
-export const AUTO_HIDE_MS = 3000
 export const URGENT_SECONDS = 10

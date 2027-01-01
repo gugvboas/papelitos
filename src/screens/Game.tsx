@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AUTO_HIDE_MS, ROUNDS, URGENT_SECONDS } from '../../shared/config.ts'
+import { ROUNDS, URGENT_SECONDS } from '../../shared/config.ts'
 import {
   activePlayer, currentCard, currentRule, otherTeam, playerAt, skipBlock, skipsLeft, tally, timeLeft, winner,
   type Action, type GameState,
@@ -169,9 +169,7 @@ function Ready({ s, dispatch }: Props) {
         <p className="rule can"><strong>Pode</strong>{round.can}</p>
         <p className="rule cannot"><strong>Não vale</strong>{round.cannot}</p>
         <p className="rule"><strong>Pulos</strong>{describeRule(currentRule(s))}.</p>
-        <p className="muted">{round.autoHide
-          ? `Vire a tela só para você. A palavra se esconde sozinha em ${AUTO_HIDE_MS / 1000} segundos; toque na carta para ver de novo.`
-          : 'Vire a tela só para você antes de começar. Para largar o celular, toque na carta e a palavra se esconde.'}</p>
+        <p className="muted">Vire a tela só para você antes de começar. Para largar o celular, toque na carta e a palavra se esconde.</p>
       </div>
       <button className="btn primary big" onClick={() => dispatch({ type: 'BEGIN' })}>Começar</button>
     </div>

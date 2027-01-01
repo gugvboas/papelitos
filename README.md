@@ -62,7 +62,7 @@ Qualquer máquina com Node e Postgres serve: `npm ci && npm run build`, depois `
 - Depois do fechamento, o celular principal contém todas as respostas. As telas evitam revelação acidental, mas quem tiver acesso técnico ao armazenamento do aparelho consegue lê-las.
 - A partida não pode ser retomada em outro telefone.
 - O cronômetro usa o relógio do aparelho para sobreviver a recargas. Mudar a hora do celular no meio do turno altera o tempo.
-- Um toque na carta esconde a palavra e outro mostra. Na mímica e na estátua, ela se esconde sozinha depois de 3 segundos. Se ela estava escondida na hora do acerto, a próxima chega escondida, e Acertou e Pular só liberam depois que alguém a vê.
+- Um toque na carta esconde a palavra e outro mostra. Se ela estava escondida na hora do acerto, a próxima chega escondida, e Acertou e Pular só liberam depois que alguém a vê.
 - Quem usa um celular emprestado envia nome e palavras de uma vez. O servidor nunca devolve essas palavras ao aparelho; para corrigir, remova a pessoa e adicione de novo.
 - O servidor não registra nomes nem palavras. Encerrar a sala apaga os dados na hora. Salas sem uso por 24 horas deixam de abrir e são apagadas na limpeza diária ou quando alguém cria outra sala. O provedor do banco pode manter um histórico curto para recuperação.
 - Cada partida tem as rodadas que existiam quando a sala foi criada: as de quatro, anteriores à Estátua, terminam na quarta.

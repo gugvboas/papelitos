@@ -74,15 +74,6 @@ test('percurso decisivo: quatro celulares na coleta, um só aparelho sem rede at
         await expect(host.getByTestId('card')).toHaveText(seen[5]!)
         await beat(host)
       }
-      if (round === 4 && i === 0) {
-        // Estátua: a palavra some sozinha, e a próxima só libera o acerto depois de vista.
-        await expect(host.getByText('Palavra escondida')).toBeVisible({ timeout: 4000 })
-        await hit(host)
-        await expect(button(host, /^Acertou/)).toBeDisabled()
-        await press(host, /Toque para ver/)
-        await beat(host)
-        continue
-      }
       await hit(host)
     }
     expect(seen.sort()).toEqual(all)
@@ -358,43 +349,25 @@ test('um toque esconde a palavra, e o acerto só libera depois de ver a próxima
   await context.close()
 })
 
-test('na mímica a palavra se esconde sozinha; nas outras rodadas, não', async ({ browser, page: host }) => {
+test('na mímica a palavra fica visível até alguém tocar, e a próxima já aparece', async ({ browser, page: host }) => {
   await readyRoom(browser, host)
   await closeRoom(host)
   await press(host, 'Iniciar partida')
-  const hidden = host.getByText('Palavra escondida')
-  await beginTurn(host)
-  await host.waitForTimeout(3500)
-  await expect(hidden).toHaveCount(0)
   for (let round = 0; round < 2; round++) {
-    if (round) await beginTurn(host)
+    await beginTurn(host)
     for (let i = 0; i < 12; i++) await hit(host)
     await press(host, /^Ir para/)
   }
-  await beat(host)
-  await press(host, 'Estou com o celular')
-  await expect(host.getByText('se esconde sozinha em 3 segundos')).toBeVisible()
-  await beat(host)
-  await press(host, 'Começar')
-  await expect(host.getByTestId('card')).toBeVisible({ timeout: 6000 })
+  await beginTurn(host)
+  await expect(host.getByText('3 de 5 · Mímica')).toBeVisible()
   const word = await cardText(host)
-  await host.waitForTimeout(1200)
-  await host.screenshot({ path: test.info().outputPath('mimica.png') })
+  await host.waitForTimeout(4000)
   await expect(host.getByTestId('card')).toHaveText(word)
-  await expect(hidden).toBeVisible({ timeout: 3000 })
-  await expect(host.getByText(word)).toHaveCount(0)
-
-  // Acerto sem tocar na carta: a próxima vem travada; vista, ela também some sozinha.
-  await beat(host)
-  await press(host, 'Acertou')
-  await expect(host.getByText('✓ Acertou!')).toBeVisible()
-  await expect(button(host, /^Acertou/)).toBeDisabled()
-  await beat(host)
-  await press(host, /Toque para ver/)
+  await hit(host)
   await expect(host.getByTestId('card')).toBeVisible()
-  await expect(hidden).toBeVisible({ timeout: 4000 })
-  await expect(button(host, /^Acertou/)).toBeEnabled()
-  await expect(host.getByText('11 restantes')).toBeVisible()
+  expect(await cardText(host)).not.toBe(word)
+  await press(host, /Toque para esconder/)
+  await expect(host.getByText('Palavra escondida')).toBeVisible()
 })
 
 test('se o código do app não chega, a página se recupera ou explica, sem ficar em branco', async ({ browser }) => {

@@ -373,7 +373,7 @@ describe('esconder a palavra', () => {
     expect(d.s).toMatchObject({ concealed: false, cover: null })
   })
 
-  it('acerto no instante em que a palavra se esconde conta, e o segundo toque não', () => {
+  it('acerto logo depois de esconder a palavra conta, e o segundo toque não', () => {
     const d = new Driver().begin().do({ type: 'COVER' })
     const hit = { type: 'HIT' as const, turnId: d.s.turnId, cardId: d.s.pending[0]! }
     d.wait(50).raw(hit)
