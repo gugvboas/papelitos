@@ -207,7 +207,7 @@ function CloseDialog({ view, onClose }: { view: RoomView; onClose: () => void })
       {([0, 1] as TeamIndex[]).map((t) => (
         <p key={t}><strong className={`team-name team-${t}`}>Time {view.teamNames[t]}:</strong> {view.members.filter((m) => m.team === t).map((m) => m.name).join(', ')}</p>
       ))}
-      <p>{view.members.length * view.wordsPerPerson} papelitos nas quatro rodadas.</p>
+      <p>{view.members.length * view.wordsPerPerson} papelitos, os mesmos nas {view.rules.length} rodadas.</p>
       <Facts view={view} />
       <p>Depois de fechar, ninguém mais entra nem muda palavras, times ou regras.</p>
       {replaces && <Notice tone="error">Há outra partida inacabada neste aparelho. Ela será substituída.</Notice>}

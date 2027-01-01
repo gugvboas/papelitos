@@ -107,7 +107,7 @@ export function Game() {
 }
 
 const TeamName = ({ s, t }: { s: GameState; t: TeamIndex }) => <span className={`team-name team-${t}`}>Time {s.pkg.teams[t].name}</span>
-const roundLabel = (s: GameState) => `Rodada ${s.round + 1} de ${ROUNDS.length} · ${ROUNDS[s.round]!.name}`
+const roundLabel = (s: GameState) => `Rodada ${s.round + 1} de ${s.pkg.rules.length} · ${ROUNDS[s.round]!.name}`
 
 function Preview({ s, dispatch, onLeave }: Props & { onLeave: () => void }) {
   const [offline, setOffline] = useState<boolean | null>(null)
@@ -218,7 +218,7 @@ function Turn({ s, dispatch, now }: Props & { now: number }) {
   return (
     <div className={`turn ${urgent ? 'urgent' : ''}`}>
       <header>
-        <p><TeamName s={s} t={s.activeTeam} /> · {activePlayer(s).name}<br /><small>{s.round + 1} de {ROUNDS.length} · {ROUNDS[s.round]!.name}</small></p>
+        <p><TeamName s={s} t={s.activeTeam} /> · {activePlayer(s).name}<br /><small>{s.round + 1} de {s.pkg.rules.length} · {ROUNDS[s.round]!.name}</small></p>
         <button className="btn small" onClick={() => dispatch({ type: 'PAUSE' })}>Pausar</button>
       </header>
       <div className="timer">
@@ -327,7 +327,7 @@ function RoundTable({ s, round }: { s: GameState; round?: number }) {
 }
 
 function RoundSummary({ s, dispatch }: Props) {
-  const last = s.round === ROUNDS.length - 1
+  const last = s.round === s.pkg.rules.length - 1
   return (
     <Page footer={
       <>
@@ -361,7 +361,7 @@ function Final({ s, dispatch, onNewRoom, onLeave }: Props & { onNewRoom: () => v
       <table>
         <thead><tr><th scope="col">Rodada</th>{TEAMS.map((t) => <th key={t} scope="col" className={`team-name team-${t}`}>{s.pkg.teams[t].name}</th>)}</tr></thead>
         <tbody>
-          {ROUNDS.map((r, i) => <tr key={r.name}><th scope="row">{i + 1}. {r.name}</th>{TEAMS.map((t) => <td key={t}>{num(tally(s, { team: t, round: i }).net)}</td>)}</tr>)}
+          {ROUNDS.slice(0, s.pkg.rules.length).map((r, i) => <tr key={r.name}><th scope="row">{i + 1}. {r.name}</th>{TEAMS.map((t) => <td key={t}>{num(tally(s, { team: t, round: i }).net)}</td>)}</tr>)}
         </tbody>
       </table>
       <h2>Somando tudo</h2>

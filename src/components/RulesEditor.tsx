@@ -65,7 +65,7 @@ export function RulesEditor({ rules, onChange }: { rules: RoundRules; onChange: 
         <input type="checkbox" checked={custom} onChange={toggle} />
         <span>Personalizar por rodada</span>
       </label>
-      {custom && ROUNDS.map((round, i) => (
+      {custom && ROUNDS.slice(0, rules.length).map((round, i) => (
         <details key={round.name} className="round-rule">
           <summary><strong>{i + 1}. {round.name}</strong><small>{describeRule(rules[i]!)}</small></summary>
           <RuleFields rule={rules[i]!} onChange={(r) => onChange(rules.map((old, j) => (j === i ? r : old)) as RoundRules)} />
@@ -84,7 +84,7 @@ export function RulesSummary({ rules }: { rules: RoundRules }) {
   if (areUniform(rules)) return <span>{describeRule(rules[0])}</span>
   return (
     <ul className="rules-summary">
-      {ROUNDS.map((r, i) => <li key={r.name}><strong>{r.name}:</strong> {describeRule(rules[i]!)}</li>)}
+      {ROUNDS.slice(0, rules.length).map((r, i) => <li key={r.name}><strong>{r.name}:</strong> {describeRule(rules[i]!)}</li>)}
     </ul>
   )
 }

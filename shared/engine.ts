@@ -1,5 +1,5 @@
 // Regras da partida como funções puras. Relógio e sorteio entram por `Ctx`.
-import { COUNTDOWN_MS, ROUND_COUNT, TAP_GUARD_MS } from './config.ts'
+import { COUNTDOWN_MS, TAP_GUARD_MS } from './config.ts'
 import { randomId, shuffle, type Rng } from './random.ts'
 import { rulesOrDefault, type SkipRule } from './rules.ts'
 import { textKey } from './text.ts'
@@ -279,7 +279,9 @@ export function reduce(s: GameState, a: Action, ctx: Ctx): Result {
   }
   // O segundo limite evita travar se o relógio do aparelho for atrasado.
   const wait = s.guardUntil - now
-  if (isTap(a) && wait > 0 && wait <= TAP_GUARD_MS) return reject('double_tap')
+  // Esconder a palavra (sozinha ou com um toque) não pode engolir um acerto marcado logo em seguida.
+  const justCovered = s.cover === 'seen' && (a.type === 'HIT' || a.type === 'SKIP')
+  if (isTap(a) && !justCovered && wait > 0 && wait <= TAP_GUARD_MS) return reject('double_tap')
 
   const at = (...phases: Phase[]) => phases.includes(s.phase)
 
@@ -349,7 +351,7 @@ export function reduce(s: GameState, a: Action, ctx: Ctx): Result {
     case 'CONTINUE': {
       if (at('turnSummary')) return { state: nextTurn(s, now) }
       if (!at('roundSummary')) return reject('phase')
-      if (s.round === ROUND_COUNT - 1) {
+      if (s.round === s.pkg.rules.length - 1) {
         return { state: { ...s, phase: 'final', lastEvent: null, deadline: null, guardUntil: guard(now) } }
       }
       const lastCard = s.hits.at(-1)!.cardId

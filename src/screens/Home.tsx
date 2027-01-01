@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { APP_NAME, APP_TAGLINE, CODE_LENGTH, ROUNDS } from '../../shared/config.ts'
+import { APP_NAME, APP_TAGLINE, CODE_LENGTH } from '../../shared/config.ts'
 import type { GameState } from '../../shared/engine.ts'
 import { isValidCode, normalizeCode } from '../../shared/text.ts'
 import { HowToPlay } from '../components/HowToPlay.tsx'
@@ -30,7 +30,7 @@ export function Home() {
         {saved && (
           <button className="btn primary big" onClick={() => navigate('/jogo')}>
             Continuar partida
-            <small>Rodada {saved.round + 1} de {ROUNDS.length} · {saved.pkg.teams[0].name} x {saved.pkg.teams[1].name}</small>
+            <small>Rodada {saved.round + 1} de {saved.pkg.rules.length} · {saved.pkg.teams[0].name} x {saved.pkg.teams[1].name}</small>
           </button>
         )}
         <button className={`btn big ${saved ? '' : 'primary'}`} onClick={() => (saved ? setConfirming(true) : navigate('/criar'))}>Criar sala</button>

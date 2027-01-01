@@ -1,4 +1,4 @@
-import { DEFAULT_SKIP_RULE, ROUND_COUNT, SKIP_COSTS, SKIP_LIMIT } from './config.ts'
+import { DEFAULT_SKIP_RULE, MIN_ROUND_COUNT, ROUND_COUNT, SKIP_COSTS, SKIP_LIMIT } from './config.ts'
 
 export interface SkipRule {
   mode: 'disabled' | 'unlimited' | 'limited'
@@ -6,7 +6,8 @@ export interface SkipRule {
   scope: 'turn' | 'teamRound' | null
   costPoints: 0 | 1 | 2
 }
-export type RoundRules = [SkipRule, SkipRule, SkipRule, SkipRule]
+/** Uma regra por rodada. O tamanho define quantas rodadas a partida tem. */
+export type RoundRules = [SkipRule, ...SkipRule[]]
 
 export function isValidRule(r: unknown): r is SkipRule {
   if (typeof r !== 'object' || r === null) return false
@@ -25,12 +26,12 @@ export function isValidRule(r: unknown): r is SkipRule {
 }
 
 export const isValidRoundRules = (r: unknown): r is RoundRules =>
-  Array.isArray(r) && r.length === ROUND_COUNT && r.every(isValidRule)
+  Array.isArray(r) && r.length >= MIN_ROUND_COUNT && r.length <= ROUND_COUNT && r.every(isValidRule)
 
 export const sameRule = (a: SkipRule, b: SkipRule) =>
   a.mode === b.mode && a.limit === b.limit && a.scope === b.scope && a.costPoints === b.costPoints
 
-export const uniformRules = (r: SkipRule): RoundRules => [{ ...r }, { ...r }, { ...r }, { ...r }]
+export const uniformRules = (r: SkipRule): RoundRules => Array.from({ length: ROUND_COUNT }, () => ({ ...r })) as RoundRules
 export const areUniform = (rules: RoundRules) => rules.every((r) => sameRule(r, rules[0]))
 
 /** Partidas de versões sem o campo de regras jogam com pulos livres sem desconto. */

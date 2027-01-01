@@ -10,7 +10,7 @@ const score = async (p: Page) => {
 const cardText = async (p: Page) => (await p.getByTestId('card').textContent())!
 const hit = async (p: Page) => { await press(p, 'Acertou'); await beat(p) }
 
-test('percurso decisivo: quatro celulares na coleta, um só aparelho sem rede até 48 acertos', async ({ browser, page: host }) => {
+test('percurso decisivo: quatro celulares na coleta, um só aparelho sem rede até 60 acertos', async ({ browser, page: host }) => {
   test.setTimeout(180_000)
   const code = await createRoom(host)
 
@@ -59,7 +59,7 @@ test('percurso decisivo: quatro celulares na coleta, um só aparelho sem rede at
 
   await press(host, 'Iniciar partida')
   const all = ['Gu', 'Ju', 'Bia', 'Leo'].flatMap(wordsFor).sort()
-  for (let round = 0; round < 4; round++) {
+  for (let round = 0; round < 5; round++) {
     const seen: string[] = []
     await beginTurn(host)
     for (let i = 0; i < 12; i++) {
@@ -74,14 +74,23 @@ test('percurso decisivo: quatro celulares na coleta, um só aparelho sem rede at
         await expect(host.getByTestId('card')).toHaveText(seen[5]!)
         await beat(host)
       }
+      if (round === 4 && i === 0) {
+        // Estátua: a palavra some sozinha, e a próxima só libera o acerto depois de vista.
+        await expect(host.getByText('Palavra escondida')).toBeVisible({ timeout: 4000 })
+        await hit(host)
+        await expect(button(host, /^Acertou/)).toBeDisabled()
+        await press(host, /Toque para ver/)
+        await beat(host)
+        continue
+      }
       await hit(host)
     }
     expect(seen.sort()).toEqual(all)
     await expect(host.getByRole('heading', { name: 'Acabaram os papelitos!' })).toBeVisible()
-    await press(host, round < 3 ? /^Ir para/ : 'Ver resultado final')
+    await press(host, round < 4 ? /^Ir para/ : 'Ver resultado final')
   }
-  await expect(host.getByRole('heading', { name: 'Empate' })).toBeVisible()
-  expect(await score(host)).toEqual([24, 24])
+  await expect(host.getByRole('heading', { name: /venceu!$/ })).toBeVisible()
+  expect([...(await score(host))].sort()).toEqual([24, 36])
 
   await beat(host)
   await press(host, 'Jogar de novo com as mesmas palavras')
@@ -422,4 +431,23 @@ test('página de outra versão não entra no cache offline', async ({ browser })
   await p.context().setOffline(true)
   await p.reload()
   await expect(button(p, 'Criar sala')).toBeVisible()
+})
+
+test('sala criada antes da Estátua segue com quatro rodadas', async ({ browser, page: host }) => {
+  await host.route('**/api/rooms', async (r) => {
+    const body = r.request().postDataJSON()
+    await r.continue({ postData: JSON.stringify({ ...body, rules: body.rules.slice(0, 4) }) })
+  })
+  await readyRoom(browser, host)
+  await press(host, 'Ajustar')
+  await host.getByLabel('Personalizar por rodada').click()
+  await expect(host.locator('.rules-editor summary')).toHaveCount(4)
+  await press(host, 'Salvar regras')
+  await press(host, 'Fechar sala e jogar')
+  await expect(host.getByText('12 papelitos, os mesmos nas 4 rodadas.')).toBeVisible()
+  await press(host, 'Voltar para a sala')
+  await closeRoom(host)
+  await press(host, 'Iniciar partida')
+  await beginTurn(host)
+  await expect(host.getByText('1 de 4 · Uma frase')).toBeVisible()
 })

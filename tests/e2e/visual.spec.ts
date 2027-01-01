@@ -78,9 +78,19 @@ for (const [width, height, zoom] of [[320, 568, 1], [390, 844, 1], [390, 844, 1.
     }
     while (await button(host, 'Acertou').isVisible()) { await press(host, 'Acertou'); await beat(host) }
     await shot('13-resumo-rodada')
-    for (let r = 1; r < 4; r++) {
+    for (let r = 1; r < 5; r++) {
       await press(host, /^Ir para/)
-      await beginTurn(host)
+      if (r === 4) {
+        await beat(host)
+        await press(host, 'Estou com o celular')
+        await shot('13b-regra-estatua')
+        await beat(host)
+        await press(host, 'Começar')
+        await expect(host.getByTestId('card')).toBeVisible({ timeout: 6000 })
+        for (const n of [/^Pular/, 'Acertou', /^Desfazer/, 'Pausar']) await inside(host, n)
+        await shot('13c-turno-estatua')
+        await beat(host)
+      } else await beginTurn(host)
       while (await button(host, 'Acertou').isVisible()) { await press(host, 'Acertou'); await beat(host) }
     }
     await press(host, 'Ver resultado final')

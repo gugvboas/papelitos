@@ -2,7 +2,7 @@
 import type { SkipRule } from './rules.ts'
 
 export const APP_NAME = 'Papelitos'
-export const APP_TAGLINE = 'Quatro rodadas, as mesmas palavras, cada vez menos pistas.'
+export const APP_TAGLINE = 'Cinco rodadas, as mesmas palavras, cada vez menos pistas.'
 
 export interface RoundInfo {
   name: string
@@ -14,8 +14,11 @@ export interface RoundInfo {
   autoHide?: true
 }
 
-/** Quantidade e ordem fixas por definição do jogo. */
-export const ROUNDS: readonly [RoundInfo, RoundInfo, RoundInfo, RoundInfo] = [
+/**
+ * Ordem fixa por definição do jogo. Rodada nova entra no fim: cada partida dura o número
+ * de rodadas que tinha ao ser criada, e as salvas antes dela não podem trocar de regra no meio.
+ */
+export const ROUNDS: readonly RoundInfo[] = [
   {
     name: 'Uma frase',
     hint: 'Uma única frase. Pode repetir.',
@@ -41,8 +44,17 @@ export const ROUNDS: readonly [RoundInfo, RoundInfo, RoundInfo, RoundInfo] = [
     can: 'Faça um barulho e repita quanto quiser.',
     cannot: 'Não use palavras, não cante letra, não aponte e não faça mímica.',
   },
+  {
+    name: 'Estátua',
+    hint: 'Uma pose só. Parado, sem som.',
+    can: 'Faça uma única pose, com expressão facial, e fique parado como uma estátua.',
+    cannot: 'Não se mexa, não troque de pose, não fale e não emita sons.',
+    autoHide: true,
+  },
 ]
 export const ROUND_COUNT = ROUNDS.length
+/** Salas e partidas criadas antes da Estátua têm quatro rodadas e continuam valendo. */
+export const MIN_ROUND_COUNT = 4
 
 export const WORDS_PER_PERSON = { min: 1, max: 5, default: 3 } as const
 export const TURN_SECONDS = { options: [30, 45, 60, 90], default: 60 } as const
