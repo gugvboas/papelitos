@@ -14,7 +14,9 @@ describe('regras de pulo', () => {
       limited(0, 'turn'), limited(11, 'turn'), limited(1.5, 'turn'), { ...limited(2, 'turn'), scope: null }, { ...FREE, mode: 'x' }, null,
     ]
     for (const r of bad) expect(isValidRule(r)).toBe(false)
-    expect(isValidRoundRules([FREE, FREE, FREE])).toBe(false)
+    for (const [n, ok] of [[3, false], [4, true], [5, true], [6, false]] as const) {
+      expect(isValidRoundRules(Array(n).fill(FREE))).toBe(ok)
+    }
   })
 })
 

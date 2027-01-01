@@ -30,6 +30,7 @@ for (const [width, height, zoom] of [[320, 568, 1], [390, 844, 1], [390, 844, 1.
     await readyRoom(browser, host, {
       hostWords: [LONG, UNBROKEN, 'guarda-chuva'],
       setup: async (p) => {
+        await p.getByLabel('Incluir a rodada Estátua').check()
         await shot('02-criar')
         await p.getByRole('radio', { name: 'Limitados' }).check()
         await p.getByRole('radio', { name: '−1 ponto' }).check()

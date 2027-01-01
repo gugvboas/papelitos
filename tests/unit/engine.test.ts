@@ -12,9 +12,9 @@ function checkInvariants(s: GameState) {
 }
 
 describe('partida completa', () => {
-  it('12 papelitos rendem 12 acertos por rodada e 60 no fim', () => {
+  it('12 papelitos rendem 12 acertos por rodada e 48 no fim', () => {
     const d = new Driver()
-    for (let round = 0; round < 5; round++) {
+    for (let round = 0; round < 4; round++) {
       expect(d.s.round).toBe(round)
       expect(d.s.pending).toHaveLength(12)
       d.begin().clearRound()
@@ -23,15 +23,15 @@ describe('partida completa', () => {
       d.next()
     }
     expect(d.s.phase).toBe('final')
-    // Times alternam as rodadas inteiras: a primeira equipe fica com três.
-    expect([tally(d.s, { team: 0 }).net, tally(d.s, { team: 1 }).net]).toEqual([36, 24])
-    expect(winner(d.s)).toBe(0)
+    // Times alternam as rodadas inteiras: 24 a 24.
+    expect([tally(d.s, { team: 0 }).net, tally(d.s, { team: 1 }).net]).toEqual([24, 24])
+    expect(winner(d.s)).toBeNull()
   })
 
   it('mantém os invariantes em partidas aleatórias com pulos, pausas e desfazer', () => {
     for (let seed = 1; seed <= 40; seed++) {
       const rng = seeded(seed)
-      const rules: RoundRules = [NONE, limited(1, 'turn'), limited(3, 'teamRound', 1), { ...FREE, costPoints: 2 }, limited(2, 'turn', 1)]
+      const rules: RoundRules = [NONE, limited(1, 'turn'), limited(3, 'teamRound', 1), { ...FREE, costPoints: 2 }]
       const d = new Driver(makePackage({ rules, words: ['a', 'A', 'b', 'c', 'c', 'd', 'e', 'f'] }))
       for (let i = 0; i < 5000 && d.s.phase !== 'final'; i++) {
         const r = rng()
@@ -51,30 +51,28 @@ describe('partida completa', () => {
         checkInvariants(d.s)
       }
       expect(d.s.phase).toBe('final')
-      for (let round = 0; round < 5; round++) expect(tally(d.s, { round }).hits).toBe(8)
+      for (let round = 0; round < 4; round++) expect(tally(d.s, { round }).hits).toBe(8)
       const total = tally(d.s, {})
-      expect(tally(d.s, { team: 0 }).net + tally(d.s, { team: 1 }).net).toBe(5 * 8 - total.discount)
+      expect(tally(d.s, { team: 0 }).net + tally(d.s, { team: 1 }).net).toBe(4 * 8 - total.discount)
     }
   })
 
-  it('31 a 29 com dois descontos de 1 no primeiro time vira empate em 29', () => {
+  it('25 a 23 com dois descontos de 1 no primeiro time vira empate em 23', () => {
     const d = new Driver(makePackage({ rules: { ...FREE, costPoints: 1 } }))
-    // R1: Coral 12. R2: Turquesa 11, Coral 1. R3: Turquesa 12. R4: Coral 12. R5: 6 a 6.
+    // R1: Coral 12. R2: Turquesa 11, Coral 1. R3: Turquesa 12. R4: Coral 12.
     d.begin().skip().skip().clearRound().next().begin()
     for (let i = 0; i < 11; i++) d.hit()
-    d.otherTurn().clearRound().next().begin().clearRound().next().begin().clearRound().next().begin()
-    for (let i = 0; i < 6; i++) d.hit()
-    d.otherTurn().clearRound().next()
+    d.otherTurn().clearRound().next().begin().clearRound().next().begin().clearRound().next()
     expect(d.s.phase).toBe('final')
-    expect([tally(d.s, { team: 0 }).hits, tally(d.s, { team: 1 }).hits]).toEqual([31, 29])
-    expect([tally(d.s, { team: 0 }).net, tally(d.s, { team: 1 }).net]).toEqual([29, 29])
-    expect(tally(d.s, {}).net).toBe(58)
+    expect([tally(d.s, { team: 0 }).hits, tally(d.s, { team: 1 }).hits]).toEqual([25, 23])
+    expect([tally(d.s, { team: 0 }).net, tally(d.s, { team: 1 }).net]).toEqual([23, 23])
+    expect(tally(d.s, {}).net).toBe(46)
     expect(winner(d.s)).toBeNull()
   })
 
   it('revanche zera tudo e mantém palavras, times e regras', () => {
     const d = new Driver(makePackage({ rules: limited(2, 'teamRound', 1) }))
-    for (let r = 0; r < 5; r++) d.begin().skip().clearRound().next()
+    for (let r = 0; r < 4; r++) d.begin().skip().clearRound().next()
     const before = d.s
     d.do({ type: 'REMATCH' })
     expect(d.s.phase).toBe('preview')
@@ -257,19 +255,23 @@ describe('pulos', () => {
     expect(tally(d.s, { team: 1, round: 3 }).discount).toBe(4)
   })
 
-  it('partida antiga sem regras usa pulos livres sem desconto', () => {
-    const old = { ...makePackage(), rules: undefined } as unknown as ReturnType<typeof makePackage>
-    expect(createGame(old).pkg.rules).toEqual([FREE, FREE, FREE, FREE, FREE])
+  it('com a Estátua ligada, a partida tem cinco rodadas, e a revanche também', () => {
+    const rules: RoundRules = [FREE, FREE, FREE, FREE, limited(1, 'turn', 1)]
+    const d = new Driver(makePackage({ rules }))
+    for (let r = 0; r < 4; r++) d.begin().clearRound().next()
+    expect(d.s).toMatchObject({ phase: 'handoff', round: 4 })
+    d.begin().skip().skip()
+    expect(d.rejected).toBe('skip_quota')
+    d.clearRound().next()
+    expect(d.s.phase).toBe('final')
+    expect(tally(d.s, {}).net).toBe(60 - 1)
+    d.do({ type: 'REMATCH' })
+    expect(d.s.pkg.rules).toEqual(rules)
   })
 
-  it('partida criada com quatro rodadas termina na quarta, com as regras dela', () => {
-    const rules: RoundRules = [NONE, limited(1, 'turn'), limited(3, 'teamRound', 1), FREE]
-    const d = new Driver(makePackage({ rules }))
-    expect(d.s.pkg.rules).toEqual(rules)
-    for (let r = 0; r < 4; r++) d.begin().clearRound().next()
-    expect(d.s.phase).toBe('final')
-    d.do({ type: 'REMATCH' })
-    expect(d.s.pkg.rules).toHaveLength(4)
+  it('partida antiga sem regras usa pulos livres sem desconto', () => {
+    const old = { ...makePackage(), rules: undefined } as unknown as ReturnType<typeof makePackage>
+    expect(createGame(old).pkg.rules).toEqual([FREE, FREE, FREE, FREE])
   })
 })
 

@@ -1,4 +1,4 @@
-import { DEFAULT_SKIP_RULE, MIN_ROUND_COUNT, ROUND_COUNT, SKIP_COSTS, SKIP_LIMIT } from './config.ts'
+import { BASE_ROUND_COUNT, DEFAULT_SKIP_RULE, ROUND_COUNT, ROUNDS, SKIP_COSTS, SKIP_LIMIT } from './config.ts'
 
 export interface SkipRule {
   mode: 'disabled' | 'unlimited' | 'limited'
@@ -26,12 +26,13 @@ export function isValidRule(r: unknown): r is SkipRule {
 }
 
 export const isValidRoundRules = (r: unknown): r is RoundRules =>
-  Array.isArray(r) && r.length >= MIN_ROUND_COUNT && r.length <= ROUND_COUNT && r.every(isValidRule)
+  Array.isArray(r) && r.length >= BASE_ROUND_COUNT && r.length <= ROUND_COUNT && r.every(isValidRule)
 
 export const sameRule = (a: SkipRule, b: SkipRule) =>
   a.mode === b.mode && a.limit === b.limit && a.scope === b.scope && a.costPoints === b.costPoints
 
-export const uniformRules = (r: SkipRule): RoundRules => Array.from({ length: ROUND_COUNT }, () => ({ ...r })) as RoundRules
+export const uniformRules = (r: SkipRule, rounds: number = BASE_ROUND_COUNT): RoundRules =>
+  Array.from({ length: rounds }, () => ({ ...r })) as RoundRules
 export const areUniform = (rules: RoundRules) => rules.every((r) => sameRule(r, rules[0]))
 
 /** Partidas de versões sem o campo de regras jogam com pulos livres sem desconto. */
@@ -46,3 +47,6 @@ export function describeRule(r: SkipRule): string {
       : `${r.limit} ${r.limit === 1 ? 'pulo' : 'pulos'} ${r.scope === 'turn' ? 'por turno' : 'por equipe na rodada'}`
   return `${amount}, ${r.costPoints === 0 ? 'sem desconto' : `−${r.costPoints} pt cada`}`
 }
+
+export const describeRounds = (rules: RoundRules): string =>
+  [String(rules.length), ...ROUNDS.slice(BASE_ROUND_COUNT, rules.length).map((r) => `com ${r.name}`)].join(', ')

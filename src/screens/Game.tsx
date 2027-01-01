@@ -4,7 +4,7 @@ import {
   activePlayer, currentCard, currentRule, otherTeam, playerAt, skipBlock, skipsLeft, tally, timeLeft, winner,
   type Action, type GameState,
 } from '../../shared/engine.ts'
-import { describeRule } from '../../shared/rules.ts'
+import { describeRounds, describeRule } from '../../shared/rules.ts'
 import type { TeamIndex } from '../../shared/types.ts'
 import { RulesSummary } from '../components/RulesEditor.tsx'
 import { Brand, Confirm, Dialog, Notice, Page } from '../components/ui.tsx'
@@ -137,6 +137,7 @@ function Preview({ s, dispatch, onLeave }: Props & { onLeave: () => void }) {
       </div>
       <dl className="facts">
         <div><dt>Turno</dt><dd>{s.pkg.turnSeconds} segundos</dd></div>
+        <div><dt>Rodadas</dt><dd>{describeRounds(s.pkg.rules)}</dd></div>
         <div><dt>Pulos</dt><dd><RulesSummary rules={s.pkg.rules} /></dd></div>
       </dl>
       <button className="btn link" onClick={onLeave}>Sair</button>

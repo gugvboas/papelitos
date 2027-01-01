@@ -2,7 +2,7 @@
 import type { SkipRule } from './rules.ts'
 
 export const APP_NAME = 'Papelitos'
-export const APP_TAGLINE = 'Cinco rodadas, as mesmas palavras, cada vez menos pistas.'
+export const APP_TAGLINE = 'Quatro rodadas, as mesmas palavras, cada vez menos pistas.'
 
 export interface RoundInfo {
   name: string
@@ -13,8 +13,8 @@ export interface RoundInfo {
 }
 
 /**
- * Ordem fixa por definição do jogo. Rodada nova entra no fim: cada partida dura o número
- * de rodadas que tinha ao ser criada, e as salvas antes dela não podem trocar de regra no meio.
+ * Ordem fixa por definição do jogo. Rodada opcional entra no fim: cada partida dura o número
+ * de rodadas escolhido na sala, e as salvas antes dela não podem trocar de regra no meio.
  */
 export const ROUNDS: readonly RoundInfo[] = [
   {
@@ -49,8 +49,8 @@ export const ROUNDS: readonly RoundInfo[] = [
   },
 ]
 export const ROUND_COUNT = ROUNDS.length
-/** Salas e partidas criadas antes da Estátua têm quatro rodadas e continuam valendo. */
-export const MIN_ROUND_COUNT = 4
+/** Rodadas de toda partida. As seguintes (a Estátua) só entram se quem cria a sala ligar. */
+export const BASE_ROUND_COUNT = 4
 
 export const WORDS_PER_PERSON = { min: 1, max: 5, default: 3 } as const
 export const TURN_SECONDS = { options: [30, 45, 60, 90], default: 60 } as const

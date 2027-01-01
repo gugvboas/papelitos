@@ -12,7 +12,7 @@ const hit = async (p: Page) => { await press(p, 'Acertou'); await beat(p) }
 
 test('percurso decisivo: quatro celulares na coleta, um só aparelho sem rede até 60 acertos', async ({ browser, page: host }) => {
   test.setTimeout(180_000)
-  const code = await createRoom(host)
+  const code = await createRoom(host, { setup: (p) => p.getByLabel('Incluir a rodada Estátua').check() })
 
   // Três formas de entrada: QR Code, link e código digitado.
   const png = PNG.sync.read(await host.locator('.qr').screenshot())
@@ -359,7 +359,7 @@ test('na mímica a palavra fica visível até alguém tocar, e a próxima já ap
     await press(host, /^Ir para/)
   }
   await beginTurn(host)
-  await expect(host.getByText('3 de 5 · Mímica')).toBeVisible()
+  await expect(host.getByText('3 de 4 · Mímica')).toBeVisible()
   const word = await cardText(host)
   await host.waitForTimeout(4000)
   await expect(host.getByTestId('card')).toHaveText(word)
@@ -406,19 +406,26 @@ test('página de outra versão não entra no cache offline', async ({ browser })
   await expect(button(p, 'Criar sala')).toBeVisible()
 })
 
-test('sala criada antes da Estátua segue com quatro rodadas', async ({ browser, page: host }) => {
-  await host.route('**/api/rooms', async (r) => {
-    const body = r.request().postDataJSON()
-    await r.continue({ postData: JSON.stringify({ ...body, rules: body.rules.slice(0, 4) }) })
-  })
+test('Estátua é opcional: desligada por padrão, liga e desliga na sala', async ({ browser, page: host }) => {
   await readyRoom(browser, host)
+  const option = host.getByLabel('Incluir a rodada Estátua')
+  const rounds = host.locator('.facts div', { hasText: 'Rodadas' }).locator('dd').first()
+  await expect(rounds).toHaveText('4')
   await press(host, 'Ajustar')
+  await expect(option).not.toBeChecked()
+  await option.check()
   await host.getByLabel('Personalizar por rodada').click()
-  await expect(host.locator('.rules-editor summary')).toHaveCount(4)
+  await expect(host.locator('.rules-editor summary')).toHaveCount(5)
   await press(host, 'Salvar regras')
-  await press(host, 'Fechar sala e jogar')
-  await expect(host.getByText('12 papelitos, os mesmos nas 4 rodadas.')).toBeVisible()
-  await press(host, 'Voltar para a sala')
+  await expect(rounds).toHaveText('5, com Estátua')
+  await press(host, 'Ajustar')
+  await expect(option).toBeChecked()
+  // Mudar a regra de pulo não desliga a rodada.
+  await host.getByRole('radio', { name: 'Sem pulos' }).first().check()
+  await expect(option).toBeChecked()
+  await option.uncheck()
+  await press(host, 'Salvar regras')
+  await expect(rounds).toHaveText('4')
   await closeRoom(host)
   await press(host, 'Iniciar partida')
   await beginTurn(host)

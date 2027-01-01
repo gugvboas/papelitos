@@ -107,6 +107,7 @@ button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .choice input:focus-visible + span { outline: 3px solid var(--sun); outline-offset: 2px; }
 .rules-editor, .rule-fields { display: grid; gap: 1rem; }
 .switch { display: flex; align-items: center; gap: 0.7rem; min-height: 48px; font-weight: 600; cursor: pointer; }
+.switch small { display: block; font-weight: 400; }
 .switch input { width: 1.6rem; height: 1.6rem; accent-color: var(--sun); }
 .round-rule { background: var(--night-2); border-radius: 12px; padding: 0 0.9rem; }
 .round-rule summary { display: grid; min-height: 56px; align-content: center; cursor: pointer; padding: 0.5rem 0; }

@@ -1,6 +1,6 @@
 # Papelitos
 
-Papelitos em cinco rodadas: uma frase, uma palavra, mímica, som e estátua. Cada pessoa escreve palavras em segredo no próprio celular. Depois, a partida inteira acontece em **um só aparelho**, que passa de mão em mão e não precisa mais de internet.
+Papelitos em quatro rodadas: uma frase, uma palavra, mímica e som. Quem cria a sala pode ligar uma quinta, a estátua. Cada pessoa escreve palavras em segredo no próprio celular. Depois, a partida inteira acontece em **um só aparelho**, que passa de mão em mão e não precisa mais de internet.
 
 Para trocar o nome, edite `shared/config.ts`, `index.html` e `public/manifest.webmanifest`.
 
@@ -65,7 +65,6 @@ Qualquer máquina com Node e Postgres serve: `npm ci && npm run build`, depois `
 - Um toque na carta esconde a palavra e outro mostra. Se ela estava escondida na hora do acerto, a próxima chega escondida, e Acertou e Pular só liberam depois que alguém a vê.
 - Quem usa um celular emprestado envia nome e palavras de uma vez. O servidor nunca devolve essas palavras ao aparelho; para corrigir, remova a pessoa e adicione de novo.
 - O servidor não registra nomes nem palavras. Encerrar a sala apaga os dados na hora. Salas sem uso por 24 horas deixam de abrir e são apagadas na limpeza diária ou quando alguém cria outra sala. O provedor do banco pode manter um histórico curto para recuperação.
-- Cada partida tem as rodadas que existiam quando a sala foi criada: as de quatro, anteriores à Estátua, terminam na quarta.
 - O navegador pode descartar dados locais se o aparelho ficar sem espaço ou em aba anônima.
 
 ## O que foi verificado

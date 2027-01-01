@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { DEFAULT_SKIP_RULE, ROUNDS, SKIP_LIMIT } from '../../shared/config.ts'
+import { BASE_ROUND_COUNT, DEFAULT_SKIP_RULE, ROUNDS, SKIP_LIMIT } from '../../shared/config.ts'
 import { areUniform, describeRule, uniformRules, type RoundRules, type SkipRule } from '../../shared/rules.ts'
 import { Choice, Confirm } from './ui.tsx'
 
@@ -52,15 +52,25 @@ export function RulesEditor({ rules, onChange }: { rules: RoundRules; onChange: 
   const [common, setCommon] = useState<SkipRule>(areUniform(rules) ? rules[0] : DEFAULT_SKIP_RULE)
   const [confirming, setConfirming] = useState(false)
 
-  const useCommon = () => { setCustom(false); onChange(uniformRules(common)) }
+  const useCommon = () => { setCustom(false); onChange(uniformRules(common, rules.length)) }
   const toggle = () => {
     if (!custom) setCustom(true)
     else if (rules.every((r) => describeRule(r) === describeRule(common))) useCommon()
     else setConfirming(true)
   }
+  const extra = ROUNDS[BASE_ROUND_COUNT]!
+  const withExtra = rules.length > BASE_ROUND_COUNT
+  const toggleExtra = () => {
+    const base = rules.slice(0, BASE_ROUND_COUNT)
+    onChange((withExtra ? base : [...base, { ...common }]) as RoundRules)
+  }
   return (
     <section className="rules-editor">
-      {!custom && <RuleFields rule={common} onChange={(r) => { setCommon(r); onChange(uniformRules(r)) }} />}
+      <label className="switch">
+        <input type="checkbox" checked={withExtra} onChange={toggleExtra} />
+        <span>Incluir a rodada {extra.name}<small>{extra.hint}</small></span>
+      </label>
+      {!custom && <RuleFields rule={common} onChange={(r) => { setCommon(r); onChange(uniformRules(r, rules.length)) }} />}
       <label className="switch">
         <input type="checkbox" checked={custom} onChange={toggle} />
         <span>Personalizar por rodada</span>

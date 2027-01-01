@@ -75,7 +75,7 @@ describe('coleta', () => {
     const pkg = (await host.req('POST', `${url}/close`)).body as GamePackage
     expect(pkg.cards).toHaveLength(12)
     expect(pkg.cards.every((c) => Object.keys(c).sort().join() === 'id,text')).toBe(true)
-    expect(pkg.rules).toHaveLength(5)
+    expect(pkg.rules).toHaveLength(4)
   })
 
   it('fechar de novo, recuperar e reiniciar o servidor devolvem o mesmo pacote', async () => {

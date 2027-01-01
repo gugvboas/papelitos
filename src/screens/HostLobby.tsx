@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { closeBlockers } from '../../shared/lobby.ts'
+import { describeRounds } from '../../shared/rules.ts'
 import type { MemberView, RoomSettings, RoomView, TeamIndex } from '../../shared/types.ts'
 import { QrCode } from '../components/QrCode.tsx'
 import { RulesSummary } from '../components/RulesEditor.tsx'
@@ -152,6 +153,7 @@ const Facts = ({ view }: { view: RoomView }) => (
   <dl className="facts">
     <div><dt>Turno</dt><dd>{view.turnSeconds} segundos</dd></div>
     <div><dt>Palavras por pessoa</dt><dd>{view.wordsPerPerson}</dd></div>
+    <div><dt>Rodadas</dt><dd>{describeRounds(view.rules)}</dd></div>
     <div><dt>Pulos</dt><dd><RulesSummary rules={view.rules} /></dd></div>
   </dl>
 )
